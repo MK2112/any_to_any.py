@@ -5,7 +5,9 @@
 ![Issues](https://img.shields.io/github/issues/MK2112/any_to_any.py)
 ![Build](https://github.com/MK2112/any_to_any.py/actions/workflows/test.yml/badge.svg)
 
-![screenshot](./img/Any-to-Any-Web.svg)
+<p align="center">
+   <img src="./img/Any-to-Any-Web.svg" width="825" height="auto">
+</p>
 
 ## Setup
 
@@ -135,7 +137,7 @@ sudo apt-get install ffmpeg
      - Add `C:\ffmpeg\bin` and confirm with `OK`
 
 <p align="center">
-   <img src="./img/Any-to-Any-GUI.png" width="625" height="auto"><br />
+   <img src="./img/Any-to-Any-GUI.png" width="825" height="auto"><br />
    <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank">Download (Windows/Linux)</a>
 </p>
 
