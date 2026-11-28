@@ -5,10 +5,6 @@
 ![Issues](https://img.shields.io/github/issues/MK2112/any_to_any.py)
 ![Build](https://github.com/MK2112/any_to_any.py/actions/workflows/test.yml/badge.svg)
 
-<p align="center">
-   <img src="./img/Any-to-Any-Web.svg" width="800" height="auto">
-</p>
-
 ## Setup
 
 1. **Clone/Download**:
@@ -24,16 +20,10 @@
    - [*Web Interface*](#web-interface)
    - [*Graphical User Interface (GUI)*](#graphical-user-interface-gui)
 
-## Web Interface
-
-- Start the web interface: `python any_to_any.py -w`
-- Access the web view at `http://localhost:5000` via your browser
-- Stop the web interface by pressing `CTRL+C` in the terminal
-
 ## Graphical User Interface (GUI)
 
 <p align="center">
-   <img src="./img/Any-to-Any-GUI.svg" width="825" height="auto"><br />
+   <img src="./img/Any-to-Any-GUI.svg" width="925" height="auto"><br />
    <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank">Download (Windows/Linux)</a>
 </p>
 
@@ -80,6 +70,16 @@ sudo apt-get install ffmpeg
      - Click `Environment Variables...`
      - Under `System variables`, select `Path` > `Edit` > `New`
      - Add `C:\ffmpeg\bin` and confirm with `OK`
+
+## Web Interface
+
+<p align="center">
+   <img src="./img/Any-to-Any-Web.svg" width="825" height="auto">
+</p>
+
+- Start the web interface: `python any_to_any.py -w`
+- Access the web view at `http://localhost:5000` via your browser
+- Stop the web interface by pressing `CTRL+C` in the terminal
 
 ## Command Line Interface
 
