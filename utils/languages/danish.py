@@ -213,4 +213,7 @@ DANISH = {
     "edit_track_lock": "Lås dette spor (ingen redigering eller indsættelse)",
     "edit_track_volume": "Sporets lydstyrke",
     "edit_option_timeline_only": "Bruges ikke ved gengivelse som på tidslinjen. Brug en anden gengivelsestilstand for at anvende denne indstilling.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Tidslinjezoom",
+    "edit_resume_too_soon": "Vent et øjeblik, før du genoptager afspilningen efter en redigering.",
 }

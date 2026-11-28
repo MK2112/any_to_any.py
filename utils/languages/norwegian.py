@@ -213,4 +213,7 @@ NORWEGIAN = {
     "edit_track_lock": "Lås dette sporet (ingen redigering eller slipp)",
     "edit_track_volume": "Sporvolum",
     "edit_option_timeline_only": "Brukes ikke ved gjengivelse «Som i tidslinjen». Bruk en annen gjengivelsesmodus for å aktivere dette.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Tidslinjezoom",
+    "edit_resume_too_soon": "Vent litt før du gjenopptar avspillingen etter en redigering.",
 }

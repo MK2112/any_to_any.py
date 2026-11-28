@@ -213,4 +213,7 @@ SWEDISH = {
     "edit_track_lock": "Lås det här spåret (ingen redigering eller släppning)",
     "edit_track_volume": "Spårvolym",
     "edit_option_timeline_only": "Används inte vid rendering enligt tidslinjen. Använd ett annat renderingsläge för att tillämpa detta.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Tidslinjezoom",
+    "edit_resume_too_soon": "Vänta en stund innan du återupptar uppspelningen efter en redigering.",
 }

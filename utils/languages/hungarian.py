@@ -213,4 +213,7 @@ HUNGARIAN = {
     "edit_track_lock": "Sáv zárolása (szerkesztés és elemek elhelyezése nem engedélyezett)",
     "edit_track_volume": "Sáv hangereje",
     "edit_option_timeline_only": "Az „Idővonal szerint” renderelés nem használja. Az alkalmazásához válasszon másik renderelési módot.",
+    "edit_track_volume_prefix": "Hangerő",
+    "edit_zoom_percent": "Idővonal nagyítása",
+    "edit_resume_too_soon": "A szerkesztés után várjon egy pillanatot a lejátszás folytatása előtt.",
 }

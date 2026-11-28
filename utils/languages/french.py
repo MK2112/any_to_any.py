@@ -213,4 +213,7 @@ FRENCH = {
     "edit_track_lock": "Verrouiller cette piste (aucune modification ni aucun dépôt)",
     "edit_track_volume": "Volume de la piste",
     "edit_option_timeline_only": "Non utilisé avec le rendu « Comme dans la timeline » ; utilisez un autre mode de rendu pour appliquer cette option.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom de la timeline",
+    "edit_resume_too_soon": "Veuillez patienter un instant avant de reprendre la lecture après une modification.",
 }

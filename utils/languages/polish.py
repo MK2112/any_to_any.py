@@ -213,4 +213,7 @@ POLISH = {
     "edit_track_lock": "Zablokuj tę ścieżkę (bez edycji i upuszczania elementów)",
     "edit_track_volume": "Głośność ścieżki",
     "edit_option_timeline_only": "Nie jest używane podczas renderowania „Jak na osi czasu”. Aby zastosować tę opcję, użyj innego trybu renderowania.",
+    "edit_track_volume_prefix": "Głośn.",
+    "edit_zoom_percent": "Powiększenie osi czasu",
+    "edit_resume_too_soon": "Poczekaj chwilę przed wznowieniem odtwarzania po edycji.",
 }

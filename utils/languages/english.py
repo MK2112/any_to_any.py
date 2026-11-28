@@ -220,5 +220,8 @@ ENGLISH = {
     "edit_track_solo": "Solo this track (audio)",
     "edit_track_lock": "Lock this track (no editing/drops)",
     "edit_track_volume": "Track volume",
-    "edit_option_timeline_only": "Not used by 'As in timeline' rendering; use another render mode to apply this.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Timeline zoom",
+    "edit_resume_too_soon": "Wait a moment before resuming playback after an edit.",
+    "edit_option_timeline_only": "Not used by 'As in timeline' rendering. Use another render mode to apply this.",
 }

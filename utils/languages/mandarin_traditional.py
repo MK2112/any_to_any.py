@@ -213,4 +213,7 @@ MANDARIN_TRADITIONAL = {
     "edit_track_lock": "鎖定此軌道（禁止編輯／拖放）",
     "edit_track_volume": "軌道音量",
     "edit_option_timeline_only": "使用「依照時間軸」模式算繪時不會套用此選項；請使用其他算繪模式。",
+    "edit_track_volume_prefix": "音量",
+    "edit_zoom_percent": "時間軸縮放",
+    "edit_resume_too_soon": "編輯後請稍候片刻再恢復播放。",
 }

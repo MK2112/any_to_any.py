@@ -213,4 +213,7 @@ SPANISH = {
     "edit_track_lock": "Bloquear esta pista (sin edición ni elementos arrastrados)",
     "edit_track_volume": "Volumen de la pista",
     "edit_option_timeline_only": "No se utiliza al renderizar «Como en la línea de tiempo»; utiliza otro modo de renderizado para aplicar esta opción.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom de la línea de tiempo",
+    "edit_resume_too_soon": "Espera un momento antes de reanudar la reproducción después de una edición.",
 }

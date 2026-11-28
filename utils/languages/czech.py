@@ -213,4 +213,7 @@ CZECH = {
     "edit_track_lock": "Uzamknout tuto stopu (bez úprav a vkládání)",
     "edit_track_volume": "Hlasitost stopy",
     "edit_option_timeline_only": "Při vykreslování „Podle časové osy“ se nepoužívá. Chcete-li tuto možnost použít, zvolte jiný režim vykreslování.",
+    "edit_track_volume_prefix": "Hlas.",
+    "edit_zoom_percent": "Přiblížení časové osy",
+    "edit_resume_too_soon": "Před obnovením přehrávání po úpravě chvíli počkejte.",
 }

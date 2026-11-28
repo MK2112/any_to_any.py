@@ -213,4 +213,7 @@ TURKISH = {
     "edit_track_lock": "Bu parçayı kilitle (düzenleme ve bırakma yapılamaz)",
     "edit_track_volume": "Parça ses düzeyi",
     "edit_option_timeline_only": "'Zaman çizelgesindeki gibi' oluşturma modunda kullanılmaz; bu seçeneği uygulamak için başka bir oluşturma modu kullanın.",
+    "edit_track_volume_prefix": "Ses",
+    "edit_zoom_percent": "Zaman çizelgesi yakınlaştırması",
+    "edit_resume_too_soon": "Düzenleme yaptıktan sonra oynatmayı sürdürmeden önce biraz bekleyin.",
 }

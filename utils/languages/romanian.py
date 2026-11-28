@@ -213,4 +213,7 @@ ROMANIAN = {
     "edit_track_lock": "Blochează această pistă (fără editare sau plasare de elemente)",
     "edit_track_volume": "Volumul pistei",
     "edit_option_timeline_only": "Nu este utilizată la randarea „Ca în cronologie”; folosește un alt mod de randare pentru a aplica această opțiune.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom cronologiei",
+    "edit_resume_too_soon": "Așteaptă puțin înainte de a relua redarea după o editare.",
 }

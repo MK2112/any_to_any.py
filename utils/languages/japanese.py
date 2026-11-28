@@ -213,4 +213,7 @@ JAPANESE = {
     "edit_track_lock": "このトラックをロック（編集・ドロップ禁止）",
     "edit_track_volume": "トラック音量",
     "edit_option_timeline_only": "「タイムラインどおり」レンダリングでは使用されません。適用するには別のレンダリングモードを使用してください。",
+    "edit_track_volume_prefix": "音量",
+    "edit_zoom_percent": "タイムラインのズーム",
+    "edit_resume_too_soon": "編集後、再生を再開する前に少しお待ちください。",
 }

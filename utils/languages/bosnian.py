@@ -213,4 +213,7 @@ BOSNIAN = {
     "edit_track_lock": "Zaključaj ovu stazu (bez uređivanja i ispuštanja elemenata)",
     "edit_track_volume": "Jačina zvuka staze",
     "edit_option_timeline_only": "Ne koristi se pri renderovanju „Kao na vremenskoj liniji“; koristite drugi način renderovanja da biste primijenili ovu opciju.",
+    "edit_track_volume_prefix": "Glas.",
+    "edit_zoom_percent": "Zumiranje vremenske linije",
+    "edit_resume_too_soon": "Sačekajte trenutak prije nego što nastavite reprodukciju nakon uređivanja.",
 }

@@ -213,4 +213,7 @@ SLOVAK = {
     "edit_track_lock": "Uzamknúť túto stopu (bez úprav a vkladania položiek)",
     "edit_track_volume": "Hlasitosť stopy",
     "edit_option_timeline_only": "Pri vykresľovaní „Podľa časovej osi“ sa nepoužíva. Ak chcete túto možnosť použiť, vyberte iný režim vykresľovania.",
+    "edit_track_volume_prefix": "Hlas.",
+    "edit_zoom_percent": "Priblíženie časovej osi",
+    "edit_resume_too_soon": "Pred obnovením prehrávania po úprave chvíľu počkajte.",
 }

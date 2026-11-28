@@ -213,4 +213,7 @@ CATALAN = {
     "edit_track_lock": "Bloqueja aquesta pista (sense edició ni col·locació d'elements)",
     "edit_track_volume": "Volum de la pista",
     "edit_option_timeline_only": "No s'utilitza en renderitzar «Com a la línia de temps»; fes servir un altre mode de renderització per aplicar aquesta opció.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom de la línia de temps",
+    "edit_resume_too_soon": "Espera un moment abans de reprendre la reproducció després d'una edició.",
 }

@@ -213,4 +213,7 @@ INDONESIAN = {
     "edit_track_lock": "Kunci trek ini (tidak dapat diedit atau dijadikan tempat drop)",
     "edit_track_volume": "Volume trek",
     "edit_option_timeline_only": "Tidak digunakan saat merender 'Sesuai linimasa'; gunakan mode render lain untuk menerapkan opsi ini.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom linimasa",
+    "edit_resume_too_soon": "Tunggu sebentar sebelum melanjutkan pemutaran setelah mengedit.",
 }

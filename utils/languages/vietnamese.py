@@ -213,4 +213,7 @@ VIETNAMESE = {
     "edit_track_lock": "Khóa bản nhạc này (không thể chỉnh sửa hoặc thả mục vào)",
     "edit_track_volume": "Âm lượng bản nhạc",
     "edit_option_timeline_only": "Không được sử dụng khi kết xuất 'Theo dòng thời gian'; hãy dùng chế độ kết xuất khác để áp dụng tùy chọn này.",
+    "edit_track_volume_prefix": "Âm lượng",
+    "edit_zoom_percent": "Thu phóng dòng thời gian",
+    "edit_resume_too_soon": "Vui lòng đợi một chút trước khi tiếp tục phát sau khi chỉnh sửa.",
 }

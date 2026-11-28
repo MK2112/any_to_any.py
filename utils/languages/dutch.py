@@ -213,4 +213,7 @@ DUTCH = {
     "edit_track_lock": "Deze track vergrendelen (geen bewerkingen of neerzetten)",
     "edit_track_volume": "Trackvolume",
     "edit_option_timeline_only": "Wordt niet gebruikt bij renderen volgens de tijdlijn. Gebruik een andere rendermodus om deze optie toe te passen.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Tijdlijnzoom",
+    "edit_resume_too_soon": "Wacht even voordat je het afspelen hervat na een bewerking.",
 }

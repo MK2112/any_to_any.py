@@ -213,4 +213,7 @@ MANDARIN_SIMPLIFIED = {
     "edit_track_lock": "锁定此轨道（禁止编辑/拖放）",
     "edit_track_volume": "轨道音量",
     "edit_option_timeline_only": "使用“按时间线设置”渲染时不会应用此选项；请使用其他渲染模式。",
+    "edit_track_volume_prefix": "音量",
+    "edit_zoom_percent": "时间轴缩放",
+    "edit_resume_too_soon": "编辑后请稍等片刻再恢复播放。",
 }

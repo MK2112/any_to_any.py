@@ -213,4 +213,7 @@ CROATIAN = {
     "edit_track_lock": "Zaključaj ovu stazu (bez uređivanja i ispuštanja elemenata)",
     "edit_track_volume": "Glasnoća staze",
     "edit_option_timeline_only": "Ne koristi se pri iscrtavanju „Kao na vremenskoj crti”; za primjenu ove opcije upotrijebite drugi način iscrtavanja.",
+    "edit_track_volume_prefix": "Glas.",
+    "edit_zoom_percent": "Zumiranje vremenske crte",
+    "edit_resume_too_soon": "Pričekajte trenutak prije nastavka reprodukcije nakon uređivanja.",
 }

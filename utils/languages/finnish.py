@@ -213,4 +213,7 @@ FINNISH = {
     "edit_track_lock": "Lukitse tämä raita (ei muokkausta tai kohteiden pudottamista)",
     "edit_track_volume": "Raidan äänenvoimakkuus",
     "edit_option_timeline_only": "Ei käytössä 'Aikajanan mukainen' -renderöinnissä. Käytä toista renderöintitilaa ottaaksesi tämän käyttöön.",
+    "edit_track_volume_prefix": "Ään.",
+    "edit_zoom_percent": "Aikajanan zoomaus",
+    "edit_resume_too_soon": "Odota hetki ennen toiston jatkamista muokkauksen jälkeen.",
 }

@@ -213,4 +213,7 @@ MALAY = {
     "edit_track_lock": "Kunci trek ini (tiada penyuntingan atau peletakan item)",
     "edit_track_volume": "Kelantangan trek",
     "edit_option_timeline_only": "Tidak digunakan semasa pemaparan 'Seperti dalam garis masa'; gunakan mod pemaparan lain untuk menggunakan pilihan ini.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zum garis masa",
+    "edit_resume_too_soon": "Tunggu sebentar sebelum menyambung semula main balik selepas penyuntingan.",
 }

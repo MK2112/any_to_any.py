@@ -213,4 +213,7 @@ SWAHILI = {
     "edit_track_lock": "Funga wimbo huu (hakuna kuhariri au kudondosha vitu)",
     "edit_track_volume": "Kiwango cha sauti cha wimbo",
     "edit_option_timeline_only": "Haitumiki katika uwasilishaji wa 'Kama ilivyo kwenye ratiba ya wakati'; tumia hali nyingine ya uwasilishaji ili kutumia chaguo hili.",
+    "edit_track_volume_prefix": "Sauti",
+    "edit_zoom_percent": "Kuza ratiba ya muda",
+    "edit_resume_too_soon": "Subiri kidogo kabla ya kuendelea kucheza baada ya kuhariri.",
 }

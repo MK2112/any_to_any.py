@@ -213,4 +213,7 @@ ICELANDIC = {
     "edit_track_lock": "Læsa þessari rás (engin breyting eða slepping)",
     "edit_track_volume": "Hljóðstyrkur rásar",
     "edit_option_timeline_only": "Ekki notað við myndgerð „Eins og á tímalínu“. Notaðu aðra myndgerðarstillingu til að virkja þetta.",
+    "edit_track_volume_prefix": "Hljóðst.",
+    "edit_zoom_percent": "Aðdráttur tímalínu",
+    "edit_resume_too_soon": "Bíddu augnablik áður en þú heldur spilun áfram eftir breytingu.",
 }

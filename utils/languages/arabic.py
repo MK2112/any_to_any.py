@@ -213,4 +213,7 @@ ARABIC = {
     "edit_track_lock": "قفل هذا المسار (يُمنع التعديل والإفلات)",
     "edit_track_volume": "مستوى صوت المسار",
     "edit_option_timeline_only": "لا يُستخدم عند العرض وفقًا للمخطط الزمني؛ استخدم وضع عرض آخر لتطبيق هذا الخيار.",
+    "edit_track_volume_prefix": "الصوت",
+    "edit_zoom_percent": "تكبير المخطط الزمني",
+    "edit_resume_too_soon": "انتظر لحظة قبل استئناف التشغيل بعد إجراء تعديل.",
 }

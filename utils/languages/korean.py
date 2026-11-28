@@ -213,4 +213,7 @@ KOREAN = {
     "edit_track_lock": "이 트랙 잠금 (편집 및 드롭 불가)",
     "edit_track_volume": "트랙 볼륨",
     "edit_option_timeline_only": "‘타임라인과 동일하게’ 렌더링할 때는 사용되지 않습니다. 적용하려면 다른 렌더링 모드를 사용하세요.",
+    "edit_track_volume_prefix": "볼륨",
+    "edit_zoom_percent": "타임라인 확대/축소",
+    "edit_resume_too_soon": "편집 후 재생을 다시 시작하기 전에 잠시 기다려 주세요.",
 }

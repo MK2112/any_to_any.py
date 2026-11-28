@@ -213,4 +213,7 @@ GERMAN = {
     "edit_track_lock": "Diese Spur sperren (keine Bearbeitung oder Ablage möglich)",
     "edit_track_volume": "Spurlautstärke",
     "edit_option_timeline_only": "Wird beim Rendern mit „Wie in der Zeitleiste“ nicht verwendet. Verwende einen anderen Rendermodus, um diese Option anzuwenden.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Timeline-Zoom",
+    "edit_resume_too_soon": "Warte nach einer Bearbeitung einen Moment, bevor du die Wiedergabe fortsetzt.",
 }

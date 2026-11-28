@@ -213,4 +213,7 @@ TAGALOG = {
     "edit_track_lock": "I-lock ang track na ito (hindi maaaring i-edit o lagyan ng mga item)",
     "edit_track_volume": "Volume ng track",
     "edit_option_timeline_only": "Hindi ginagamit sa pag-render na 'Gaya ng nasa timeline'; gumamit ng ibang render mode para mailapat ito.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Pag-zoom ng timeline",
+    "edit_resume_too_soon": "Maghintay sandali bago ipagpatuloy ang pag-play pagkatapos mag-edit.",
 }

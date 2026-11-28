@@ -213,4 +213,7 @@ PORTUGUESE = {
     "edit_track_lock": "Bloquear esta faixa (sem edição ou colocação de elementos)",
     "edit_track_volume": "Volume da faixa",
     "edit_option_timeline_only": "Não é utilizado na renderização «Tal como na linha temporal»; utilize outro modo de renderização para aplicar esta opção.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom da linha de tempo",
+    "edit_resume_too_soon": "Aguarde um momento antes de retomar a reprodução após uma edição.",
 }

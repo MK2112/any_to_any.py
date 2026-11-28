@@ -213,4 +213,7 @@ ITALIAN = {
     "edit_track_lock": "Blocca questa traccia (nessuna modifica o rilascio)",
     "edit_track_volume": "Volume della traccia",
     "edit_option_timeline_only": "Non utilizzato nel rendering «Come nella timeline»; usa un'altra modalità di rendering per applicarlo.",
+    "edit_track_volume_prefix": "Vol",
+    "edit_zoom_percent": "Zoom della timeline",
+    "edit_resume_too_soon": "Attendi un momento prima di riprendere la riproduzione dopo una modifica.",
 }
