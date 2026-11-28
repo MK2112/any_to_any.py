@@ -77,13 +77,16 @@ sudo apt-get install ffmpeg
    <img src="./img/Any-to-Any-Web.svg" width="825" height="auto">
 </p>
 
+Accessing the web interface requires to clone this repository. See [Setup](#setup) for details.
 - Start the web interface: `python any_to_any.py -w`
 - Access the web view at `http://localhost:5000` via your browser
 - Stop the web interface by pressing `CTRL+C` in the terminal
 
 ## Command Line Interface
 
-This is the most feature-rich interface for `any_to_any.py`.<br>You can structure a command in three fundamental ways:
+This is the most feature-rich interface for `any_to_any.py`.<br>
+Accessing the command line interface requires to clone this repository. See [Setup](#setup) for details.<br><br>
+You can structure a command in three fundamental ways:
 - [**Single File Processing**](#single-file-processing)
    - You can convert,
    - You can't merge or concatenate with only one file.
@@ -306,7 +309,7 @@ docker-compose up
 
 ## REST API
 
-The same web server exposes a small, key-authenticated REST API. **It is disabled
+The same web server responsible for the [Web Interface](#web-interface) exposes a small, key-authenticated REST API. **It is disabled
 unless at least one API key is configured** via `Any2Any_API_KEYS` (comma-separated)
 or `Any2Any_API_KEY`. Signed links and webhook payloads use `Any2Any_API_SECRET`
 if set, otherwise `SECRET_KEY`.
