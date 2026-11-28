@@ -53,13 +53,8 @@ python gui/build.py
 
 ### Runtime Requirements For Binaries
 
-The standalone binaries *do not* bundle `ffmpeg` and instead are configured to use a system-installed `ffmpeg`.<br>
-On Windows, this installation of `ffmpeg` additionally has to be made available in the `PATH`.
-
-**Linux (Debian/Ubuntu):**
-```bash
-sudo apt-get install ffmpeg
-```
+>[!NOTE]
+>The standalone binaries do not come with bundled `ffmpeg`. They instead are configured to use a system-installed `ffmpeg`.<br>On Windows, this installation of `ffmpeg` additionally has to be made available in the `PATH`. See the guide below.
 
 **Windows (tested for `ffmpeg` 8.0.1 on Windows 10):**<br>
   1. Download a Windows build from [ffmpeg.org/download.html](https://www.ffmpeg.org/download.html) (for example from `gyan.dev`)
@@ -70,6 +65,11 @@ sudo apt-get install ffmpeg
      - Click `Environment Variables...`
      - Under `System variables`, select `Path` > `Edit` > `New`
      - Add `C:\ffmpeg\bin` and confirm with `OK`
+
+**Linux (Debian/Ubuntu):**
+```bash
+sudo apt-get install ffmpeg
+```
 
 ## Web Interface
 
