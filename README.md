@@ -137,7 +137,7 @@ sudo apt-get install ffmpeg
      - Add `C:\ffmpeg\bin` and confirm with `OK`
 
 <p align="center">
-   <img src="./img/Any-to-Any-GUI.png" width="825" height="auto"><br />
+   <img src="./img/Any-to-Any-GUI.svg" width="825" height="auto"><br />
    <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank">Download (Windows/Linux)</a>
 </p>
 
