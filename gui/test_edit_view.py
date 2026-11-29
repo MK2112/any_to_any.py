@@ -389,6 +389,72 @@ def test_export_thread_cancellation(qapp, tmp_path):
     assert "cancelled" in events
 
 
+def test_export_progress_never_claims_done_before_finishing(qapp, tmp_path):
+    import time
+    from gui.edit_export import EditExportThread
+
+    progress_events = []
+    events = []
+
+    class SlowController:
+        def __init__(self, job_id=None, shared_progress_dict=None, **kwargs):
+            self.shared = shared_progress_dict
+            self.job_id = job_id
+            self.shared[job_id] = {
+                "progress": 100,
+                "total": 100,
+                "status": "processing",
+            }
+            self.file_handler = SimpleNamespace(cancel_event=None)
+
+        def run(self, **kwargs):
+            time.sleep(0.4)
+            name = f"out_{len(events)}.bin"
+            with open(os.path.join(kwargs["output"], name), "wb") as handle:
+                handle.write(b"x")
+
+    thread = EditExportThread(_base_job("trim", str(tmp_path)))
+    thread.progress_updated.connect(
+        lambda info: progress_events.append(info), Qt.ConnectionType.DirectConnection
+    )
+    thread.edit_finished.connect(
+        lambda *a: events.append("finished"), Qt.ConnectionType.DirectConnection
+    )
+    with (
+        patch("gui.edit_export.Controller", SlowController),
+        patch("gui.edit_export.FFmpegProcessTracker", lambda *a, **k: nullcontext()),
+    ):
+        thread.start()
+        assert thread.wait(15000)
+
+    assert events == ["finished"]
+    running = [e["progress"] for e in progress_events if e["status"] == "running"]
+    assert running and max(running) < 100
+    assert progress_events[-1]["progress"] == 100
+    assert progress_events[-1]["status"] == "done"
+
+
+def test_export_system_exit_does_not_kill_the_app(qapp, tmp_path):
+    from gui.edit_export import EditExportThread
+
+    errors = []
+    thread = EditExportThread(_base_job("trim", str(tmp_path)))
+    thread.error_occurred.connect(
+        lambda message: errors.append(message), Qt.ConnectionType.DirectConnection
+    )
+
+    class ExitingController:
+        def __init__(self, **kwargs):
+            raise SystemExit(1)
+
+    with patch("gui.edit_export.Controller", ExitingController):
+        thread.start()
+        assert thread.wait(15000)
+
+    assert len(errors) == 1
+    assert "1" in errors[0]
+
+
 def test_parse_formats_supports_multi_format(main_window):
     ev = main_window.edit_view
     ev.format_combo.setEditText("mp3,wav")
@@ -647,8 +713,6 @@ def test_trimming_slices_waveform_instead_of_scaling(main_window):
     assert shown == clip.peaks[20:60]
     assert shown[0] == 20.0 and shown[-1] == 59.0
 
-    # A constant seconds-per-pixel scale: 4 s of audio keeps 40 buckets,
-    # regardless of where the trim window sits.
     clip.in_point, clip.out_point = 5.0, 9.0
     assert len(clip.visible_peaks()) == 40
 
@@ -1657,6 +1721,70 @@ def test_timeline_scrollbars_follow_latest_clip_and_track_count(main_window):
     y0 = timeline._clip_rect(late).top()
     timeline._v_scroll.setValue(64)
     assert timeline._clip_rect(late).top() == y0 - 64
+
+
+def test_timeline_follows_application_palette(qapp):
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    from PyQt6.QtGui import QColor, QPalette
+    from gui.timeline import TimelineWidget, _ui_colors
+
+    original = qapp.palette()
+    light = QPalette(original)
+    light.setColor(QPalette.ColorRole.Window, QColor("#ffffff"))
+    light.setColor(QPalette.ColorRole.WindowText, QColor("#000000"))
+    timeline = TimelineWidget()
+    try:
+        qapp.setPalette(light)
+        QCoreApplication.sendEvent(timeline, QEvent(QEvent.Type.ApplicationPaletteChange))
+        qapp.processEvents()
+        colors = _ui_colors()
+        assert colors["bg"].name() == "#ffffff"
+        assert colors["waveform"].red() == 0
+        assert colors["playhead"].name() == "#d32f2f"
+        light_style = timeline._h_scroll.styleSheet()
+        assert "#2b2b2b" not in light_style
+        assert colors["scrollbar_bg"].name() in light_style
+
+        dark = QPalette(original)
+        dark.setColor(QPalette.ColorRole.Window, QColor("#1b1b1b"))
+        qapp.setPalette(dark)
+        QCoreApplication.sendEvent(timeline, QEvent(QEvent.Type.ApplicationPaletteChange))
+        qapp.processEvents()
+        assert _ui_colors()["bg"].name() == "#1b1b1b"
+        assert "#2b2b2b" in timeline._h_scroll.styleSheet()
+    finally:
+        qapp.setPalette(original)
+        timeline.shutdown()
+
+
+def test_thumbnail_worker_samples_movie_frames():
+    from PyQt6.QtGui import QColor, QImage
+    from gui.timeline import ThumbnailWorker
+
+    def fake_run(command, **kwargs):
+        pattern = command[-1]
+        for index in range(1, 5):
+            image = QImage(16, 9, QImage.Format.Format_RGB32)
+            image.fill(QColor(10 * index, 0, 0))
+            assert image.save(pattern % index)
+        return SimpleNamespace(returncode=0)
+
+    with patch("gui.timeline.subprocess.run", side_effect=fake_run):
+        images = ThumbnailWorker()._compute("/movie.mp4", 12.0)
+    assert len(images) == 4
+    assert all(not image.isNull() for image in images)
+
+
+def test_movie_clip_uses_only_visible_thumbnails():
+    from gui.timeline import MediaFile, TimelineClip
+
+    clip = TimelineClip(
+        media=MediaFile(path="/movie.mp4", duration=10.0, kind="movie"),
+        in_point=2.5,
+        out_point=7.5,
+    )
+    clip.thumbnails = list(range(10))
+    assert clip.visible_thumbnails() == [2, 3, 4, 5, 6]
 
 
 def test_waveform_keeps_density_on_long_source():
