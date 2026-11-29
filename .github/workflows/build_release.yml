@@ -87,9 +87,13 @@ jobs:
       - name: Assert no bundled ffmpeg binary (Linux)
         if: runner.os == 'Linux'
         run: |
-          if find dist -type f -iname 'ffmpeg*' | grep -q .; then
+          matches=$(find dist -type f \( \
+            -iname 'ffmpeg' -o -iname 'ffprobe' -o \
+            -iname 'ffmpeg-*' -o -iname 'ffprobe-*' -o \
+            -iname 'ffmpeg.exe' -o -iname 'ffprobe.exe' \) -print)
+          if [ -n "$matches" ]; then
             echo 'Unexpected bundled ffmpeg binary found in dist/'
-            find dist -type f -iname 'ffmpeg*'
+            echo "$matches"
             exit 1
           fi
 
@@ -98,7 +102,7 @@ jobs:
         shell: pwsh
         run: |
           $matches = Get-ChildItem -Path dist -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match '^ffmpeg' }
+            Where-Object { $_.Name -match '^(ffmpeg|ffprobe)([-_].*)?(\.exe)?$' }
           if ($matches) {
             Write-Host 'Unexpected bundled ffmpeg binary found in dist/'
             $matches | Select-Object -ExpandProperty FullName
