@@ -2,6 +2,14 @@ name: Build Executables
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to attach the binaries to (e.g. v1.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -12,16 +20,12 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            artifact_name: AnyToAny.exe
             artifact_path: dist/AnyToAny/AnyToAny.exe
             artifact_upload_path: dist/AnyToAny-windows.zip
-            asset_name: AnyToAny-windows.zip
             python_version: '3.11'
           - os: ubuntu-22.04
-            artifact_name: AnyToAny
             artifact_path: dist/AnyToAny/AnyToAny
             artifact_upload_path: dist/AnyToAny-linux.tar.gz
-            asset_name: AnyToAny-linux.tar.gz
             python_version: '3.12'
 
     steps:
@@ -162,9 +166,11 @@ jobs:
           $item | Format-List Name,Length,LastWriteTime
           Get-FileHash $path -Algorithm SHA256
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
+      # upload-artifact always wraps files in an extra .zip, which would turn
+      # the release assets into tar.gz.zip / zip.zip. Upload them directly to
+      # the release instead so the download URL serves the real archive.
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
         with:
-          name: ${{ matrix.asset_name }}
-          path: ${{ matrix.artifact_upload_path }}
-          retention-days: 30
+          tag_name: ${{ inputs.tag }}
+          files: ${{ matrix.artifact_upload_path }}
