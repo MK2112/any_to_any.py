@@ -9,9 +9,33 @@ import threading
 
 from dataclasses import dataclass
 from gui.timeline import media_kind
+from proglog import ProgressBarLogger
 from core.controller import Controller
 from PyQt6.QtCore import QThread, pyqtSignal
 from core.utils.file_handler import ConversionCancelled, FFmpegProcessTracker
+
+
+class _WriteProgressLogger(ProgressBarLogger):
+
+    def __init__(self, report, start: int, end: int, message: str):
+        super().__init__()
+        self._report = report
+        self._start = start
+        self._end = end
+        self._message = message
+        self._last = start
+
+    def bars_callback(self, bar, attr, value, old_value=None):
+        if attr != "index":
+            return
+        total = self.bars.get(bar, {}).get("total") or 0
+        if not isinstance(total, (int, float)) or total <= 0:
+            return
+        fraction = min(1.0, max(0.0, float(value) / float(total)))
+        percent = int(self._start + fraction * (self._end - self._start))
+        if percent > self._last:
+            self._last = percent
+            self._report(percent, self._message)
 
 
 @dataclass
@@ -274,7 +298,7 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
                 output_path,
                 fps=framerate,
                 codec=job.get("video_codec") or "libx264",
-                logger=None,
+                logger=_WriteProgressLogger(report, 90, 99, "Writing video"),
             )
         else:
             composite = CompositeAudioClip(audio_segments)
@@ -283,7 +307,7 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
             composite.write_audiofile(
                 output_path,
                 codec=job.get("audio_codec") or "libmp3lame",
-                logger=None,
+                logger=_WriteProgressLogger(report, 90, 99, "Writing audio"),
             )
         if cancel_event.is_set():
             raise ConversionCancelled()
@@ -382,6 +406,8 @@ class EditExportThread(QThread):
             self.edit_cancelled.emit(self.job_id)
         except Exception as exc:
             self.error_occurred.emit(f"{type(exc).__name__}: {exc}")
+        except BaseException as exc:
+            self.error_occurred.emit(f"{type(exc).__name__}: {exc}")
 
     def run(self) -> None:
         if self.job.get("mode") == "timeline":
@@ -401,11 +427,10 @@ class EditExportThread(QThread):
             steps, _ = build_steps(self.job, temp_dir)
             total_steps = max(1, len(steps))
             outputs_before = self._files(self.job["output_dir"])
-
             controller = Controller(
                 job_id=self.job_id,
                 shared_progress_dict=self.shared_progress,
-                is_web=True,
+                is_web=False,
             )
             controller.file_handler.cancel_event = self._cancel_event
             collected_files: dict[int, list[str]] = {}
@@ -468,17 +493,20 @@ class EditExportThread(QThread):
             last_snapshot = None
             while not work_done.is_set() and not self._cancelled:
                 prog = self.shared_progress.get(self.job_id, {})
-                progress = prog.get("progress")
-                total = prog.get("total", 100)
                 fraction = 0.0
-                if progress is not None and total:
-                    try:
-                        fraction = min(1.0, max(0.0, float(progress) / float(total)))
-                    except (TypeError, ValueError, ZeroDivisionError):
-                        fraction = 0.0
-                percent = int(100 * min(1.0, (done_steps + fraction) / total_steps))
-                status = prog.get("status", "running")
+                if done_steps < total_steps:
+                    progress = prog.get("progress")
+                    total = prog.get("total")
+                    if progress is not None and total:
+                        try:
+                            fraction = min(
+                                0.99, max(0.0, float(progress) / float(total))
+                            )
+                        except (TypeError, ValueError, ZeroDivisionError):
+                            fraction = 0.0
+                percent = min(99, int(100 * (done_steps + fraction) / total_steps))
                 message = prog.get("message") or prog.get("status") or ""
+                status = "running"
                 snapshot = (percent, message, status)
                 if snapshot != last_snapshot:
                     self.progress_updated.emit(
@@ -540,7 +568,9 @@ class EditExportThread(QThread):
                 }
             )
             self.edit_finished.emit(self.job_id, self.job["output_dir"], bool(produced))
-        except Exception as exc:
+        except SystemExit as exc:
+            self.error_occurred.emit(str(exc) or "Rendering stopped early")
+        except BaseException as exc:
             self.error_occurred.emit(f"{type(exc).__name__}: {exc}")
         finally:
             if temp_dir:
