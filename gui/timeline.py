@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import os
 import sys
 import uuid
+import shutil
+import tempfile
 import threading
 import subprocess
 from pathlib import Path
 from dataclasses import dataclass, field
 from PyQt6.QtCore import (
     Qt,
+    QEvent,
     QPointF,
     QRectF,
     QThread,
+    QTimer,
     QUrl,
     QMimeData,
     pyqtSignal,
@@ -21,7 +26,9 @@ from PyQt6.QtGui import (
     QDrag,
     QFont,
     QIcon,
+    QImage,
     QPainter,
+    QPalette,
     QPen,
 )
 from PyQt6.QtWidgets import (
@@ -57,6 +64,56 @@ MAX_PPS = 500.0
 EDGE_GRAB = 7  # px near a clip edge starts a trim instead of a move
 SNAP_PX = 7
 DEFAULT_IMAGE_DURATION = 5.0
+_DARK_COLORS = {
+    "bg": QColor("#1b1b1b"),
+    "track_even": QColor("#232323"),
+    "track_odd": QColor("#282828"),
+    "track_line": QColor("#333333"),
+    "gutter": QColor("#4a4a4a"),
+    "ruler_bg": QColor("#2f2f2f"),
+    "ruler_line": QColor("#3d3d3d"),
+    "tick": QColor("#5a5a5a"),
+    "tick_text": QColor("#bdbdbd"),
+    "clip_outline": QColor("#101010"),
+    "waveform": QColor(255, 255, 255, 110),
+    "scrollbar_bg": QColor("#2b2b2b"),
+    "scrollbar_handle": QColor("#707070"),
+    "drop": QColor("#8bc34a"),
+    "marker": QColor("#ffb300"),
+    "playhead": QColor("#ff5252"),
+    "flag_solo": QColor("#ffb300"),
+    "flag_muted": QColor("#ff8a80"),
+}
+
+
+def _ui_colors() -> dict:
+    app = QApplication.instance()
+    if app is None:
+        return _DARK_COLORS
+    window = app.palette().color(QPalette.ColorRole.Window)
+    if window.lightness() < 128:
+        return _DARK_COLORS
+    text = app.palette().color(QPalette.ColorRole.WindowText)
+    return {
+        "bg": window,
+        "track_even": window,
+        "track_odd": window.darker(104),
+        "track_line": window.darker(114),
+        "gutter": text,
+        "ruler_bg": window.darker(107),
+        "ruler_line": window.darker(116),
+        "tick": text,
+        "tick_text": text,
+        "clip_outline": window.darker(135),
+        "waveform": QColor(0, 0, 0, 110),
+        "scrollbar_bg": window.darker(105),
+        "scrollbar_handle": window.darker(145),
+        "drop": QColor("#558b2f"),
+        "marker": QColor("#f9a825"),
+        "playhead": QColor("#d32f2f"),
+        "flag_solo": QColor("#e65100"),
+        "flag_muted": QColor("#c62828"),
+    }
 
 
 def probe_duration(path: str) -> float | None:
@@ -129,7 +186,8 @@ class TimelineClip:
     volume: float = 1.0
     muted: bool = False
     peaks: list | None = None
-    peaks_duration: float | None = None  # seconds actually covered by peaks
+    peaks_duration: float | None = None  # sec actually covered by peaks
+    thumbnails: list | None = None  # movie frames sampled from across the source
 
     @property
     def source_duration(self) -> float:
@@ -168,6 +226,95 @@ class TimelineClip:
             first + 1, min(len(self.peaks), int(self.out / covered * len(self.peaks)))
         )
         return self.peaks[first:last]
+
+    def visible_thumbnails(self) -> list:
+        images = self.thumbnails or []
+        covered = self.source_duration
+        if not images or not covered:
+            return images
+        first = max(0, min(len(images) - 1, int(self.in_point / covered * len(images))))
+        last = max(first + 1, min(len(images), int(self.out / covered * len(images))))
+        return images[first:last]
+
+
+class ThumbnailWorker(QThread):
+    thumbs_ready = pyqtSignal(str, str, object)  # clip_id, path, list[QImage]
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._queue: list[TimelineClip] = []
+        self._lock = threading.Lock()
+        self._stop = False
+        self._cache: dict[tuple[str, float], list] = {}
+
+    def request(self, clip: TimelineClip) -> None:
+        if clip.media.kind != "movie" or not clip.media.duration:
+            return
+        key = (clip.media.path, round(clip.media.duration, 3))
+        cached = self._cache.get(key)
+        if cached is not None:
+            clip.thumbnails = cached
+            return
+        with self._lock:
+            if any(item.media.path == clip.media.path for item in self._queue):
+                return
+            self._queue.append(clip)
+        if not self.isRunning():
+            self.start(QThread.Priority.LowestPriority)
+
+    def stop(self) -> None:
+        self._stop = True
+        if self.isRunning():
+            self.wait(5000)
+
+    def run(self) -> None:
+        while not self._stop:
+            with self._lock:
+                clip = self._queue.pop(0) if self._queue else None
+            if clip is None:
+                break
+            result = self._compute(clip.media.path, clip.media.duration)
+            if result:
+                key = (clip.media.path, round(clip.media.duration, 3))
+                self._cache[key] = result
+                if not self._stop:
+                    self.thumbs_ready.emit(clip.clip_id, clip.media.path, result)
+
+    def _compute(self, path: str, duration: float | None) -> list:
+        if not duration or duration <= 0:
+            return []
+        count = max(4, min(24, int(duration)))
+        interval = duration / count
+        folder = tempfile.mkdtemp(prefix="any2any_thumbs_")
+        try:
+            pattern = os.path.join(folder, "thumb_%03d.jpg")
+            subprocess.run(
+                [
+                    "ffmpeg",
+                    "-v",
+                    "error",
+                    "-y",
+                    "-i",
+                    path,
+                    "-vf",
+                    f"fps={1.0 / interval:.6f},scale=160:-1",
+                    "-frames:v",
+                    str(count),
+                    pattern,
+                ],
+                capture_output=True,
+                timeout=30,
+            )
+            images = []
+            for name in sorted(Path(folder).glob("thumb_*.jpg")):
+                image = QImage(str(name))
+                if not image.isNull():
+                    images.append(image)
+            return images
+        except (OSError, subprocess.SubprocessError):
+            return []
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 class WaveformWorker(QThread):
@@ -221,9 +368,7 @@ class WaveformWorker(QThread):
                 key = (clip.media.path, round(clip.media.duration, 3))
                 self._cache[key] = (peaks, covered)
                 if not self._stop:
-                    self.peaks_ready.emit(
-                        clip.clip_id, clip.media.path, peaks, covered
-                    )
+                    self.peaks_ready.emit(clip.clip_id, clip.media.path, peaks, covered)
 
     def _compute(self, path: str, duration: float | None) -> tuple | None:
         if not duration or duration <= 0:
@@ -280,8 +425,6 @@ class WaveformWorker(QThread):
 
 
 class MediaPoolWidget(QListWidget):
-    """List of imported media that can be dragged onto the timeline."""
-
     media_dropped = pyqtSignal(list)
     media_activated = pyqtSignal(MediaFile)
 
@@ -385,14 +528,7 @@ class TimelineWidget(QWidget):
         self._scroll_y = 0.0
         self._h_scroll = QScrollBar(Qt.Orientation.Horizontal, self)
         self._v_scroll = QScrollBar(Qt.Orientation.Vertical, self)
-        thin = (
-            "QScrollBar { background: #2b2b2b; border: none; }"
-            "QScrollBar::handle { background: #707070; border-radius: 4px; }"
-            "QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }"
-            "QScrollBar::add-page, QScrollBar::sub-page { background: none; }"
-        )
-        self._h_scroll.setStyleSheet(thin)
-        self._v_scroll.setStyleSheet(thin)
+        self._apply_scrollbar_style()
         self._h_scroll.valueChanged.connect(self._on_h_scroll)
         self._v_scroll.valueChanged.connect(self._on_v_scroll)
         self.clips_changed.connect(self._update_scrollbars)
@@ -405,11 +541,34 @@ class TimelineWidget(QWidget):
         self._drop_pos: QPointF | None = None
         self._wave_worker = WaveformWorker(self)
         self._wave_worker.peaks_ready.connect(self._on_peaks_ready)
+        self._thumb_worker = ThumbnailWorker(self)
+        self._thumb_worker.thumbs_ready.connect(self._on_thumbs_ready)
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAutoFillBackground(True)
         self.setMinimumHeight(200)
+
+    def _apply_scrollbar_style(self) -> None:
+        colors = _ui_colors()
+        thin = (
+            f"QScrollBar {{ background: {colors['scrollbar_bg'].name()}; border: none; }}"
+            "QScrollBar::handle {"
+            f" background: {colors['scrollbar_handle'].name()}; border-radius: 4px; }}"
+            "QScrollBar::add-line, QScrollBar::sub-line { width: 0px; height: 0px; }"
+            "QScrollBar::add-page, QScrollBar::sub-page { background: none; }"
+        )
+        self._h_scroll.setStyleSheet(thin)
+        self._v_scroll.setStyleSheet(thin)
+
+    def changeEvent(self, event) -> None:
+        if event.type() in (
+            QEvent.Type.PaletteChange,
+            QEvent.Type.ApplicationPaletteChange,
+        ):
+            QTimer.singleShot(0, self._apply_scrollbar_style)
+            self.update()
+        super().changeEvent(event)
 
     def _view_size(self) -> tuple[int, int]:
         return (
@@ -491,6 +650,7 @@ class TimelineWidget(QWidget):
         self.clips.append(clip)
         if self.waveforms:
             self._wave_worker.request(clip)
+            self._thumb_worker.request(clip)
         self.selected_ids = {clip.clip_id}
         self.selection_changed.emit()
         self.clips_changed.emit()
@@ -503,6 +663,7 @@ class TimelineWidget(QWidget):
         for clip in self.clips:
             if media is None or clip.media is media:
                 self._wave_worker.request(clip)
+                self._thumb_worker.request(clip)
 
     def set_clips(self, clips: list[TimelineClip], track_count: int = 1) -> None:
         self.clips = list(clips)
@@ -515,6 +676,7 @@ class TimelineWidget(QWidget):
         if self.waveforms:
             for clip in self.clips:
                 self._wave_worker.request(clip)
+                self._thumb_worker.request(clip)
         self.clips_changed.emit()
         self.update()
 
@@ -576,6 +738,7 @@ class TimelineWidget(QWidget):
             )
             if self.waveforms:
                 self._wave_worker.request(right)
+                self._thumb_worker.request(right)
             additions.append(right)
         self.clips.extend(additions)
         if additions:
@@ -604,6 +767,7 @@ class TimelineWidget(QWidget):
         if self.waveforms:
             for clip in self.clips:
                 self._wave_worker.request(clip)
+                self._thumb_worker.request(clip)
         self.update()
 
     def add_track(self) -> int:
@@ -657,6 +821,7 @@ class TimelineWidget(QWidget):
 
     def shutdown(self) -> None:
         self._wave_worker.stop()
+        self._thumb_worker.stop()
 
     def _time_to_x(self, seconds: float) -> float:
         return seconds * self.pps - self._scroll_x
@@ -717,8 +882,9 @@ class TimelineWidget(QWidget):
         return value
 
     def paintEvent(self, event):
+        colors = _ui_colors()
         painter = QPainter(self)
-        painter.fillRect(self.rect(), QColor("#1b1b1b"))
+        painter.fillRect(self.rect(), colors["bg"])
         width, view_h = self._view_size()
         bottom = RULER_H + view_h
         painter.setClipRect(0, 0, width, bottom)
@@ -728,11 +894,11 @@ class TimelineWidget(QWidget):
             y = int(RULER_H + index * TRACK_H - self._scroll_y)
             if y > bottom or y + TRACK_H < RULER_H:
                 continue
-            color = QColor("#232323") if index % 2 == 0 else QColor("#282828")
+            color = colors["track_even"] if index % 2 == 0 else colors["track_odd"]
             painter.fillRect(0, y, width, TRACK_H, color)
-            painter.setPen(QColor("#333333"))
+            painter.setPen(colors["track_line"])
             painter.drawLine(0, y + TRACK_H, width, y + TRACK_H)
-            painter.setPen(QColor("#4a4a4a"))
+            painter.setPen(colors["gutter"])
             painter.drawText(4, y + 14, str(index + 1))
             state = self.track_state(index)
             flags = "".join(
@@ -751,9 +917,7 @@ class TimelineWidget(QWidget):
                 font.setBold(True)
                 painter.setFont(font)
                 painter.setPen(
-                    QColor("#ffb300")
-                    if state.get("solo")
-                    else QColor("#ff8a80")
+                    colors["flag_solo"] if state.get("solo") else colors["flag_muted"]
                 )
                 painter.drawText(TRACK_GUTTER - 14, y + 14, flags)
                 painter.setFont(previous_font)
@@ -765,17 +929,17 @@ class TimelineWidget(QWidget):
             self._draw_clip(painter, clip, rect)
 
         painter.setClipRect(0, 0, width, bottom)
-        painter.fillRect(0, 0, width, RULER_H, QColor("#2f2f2f"))
-        painter.setPen(QColor("#3d3d3d"))
+        painter.fillRect(0, 0, width, RULER_H, colors["ruler_bg"])
+        painter.setPen(colors["ruler_line"])
         painter.drawLine(0, RULER_H, width, RULER_H)
         step = self._tick_step()
         first = int(self._x_to_time(0) // step) * step
         t = first
         while self._time_to_x(t) <= width + step * self.pps:
             x = self._time_to_x(t)
-            painter.setPen(QColor("#5a5a5a"))
+            painter.setPen(colors["tick"])
             painter.drawLine(int(x), RULER_H - 7, int(x), RULER_H)
-            painter.setPen(QColor("#bdbdbd"))
+            painter.setPen(colors["tick_text"])
             painter.drawText(int(x) + 3, 11, _fmt_time(t))
             t += step
 
@@ -783,15 +947,15 @@ class TimelineWidget(QWidget):
             x = self._drop_pos.x()
             track = self._y_to_track(self._drop_pos.y())
             y = int(RULER_H + track * TRACK_H - self._scroll_y)
-            painter.setPen(QPen(QColor("#8bc34a"), 2))
+            painter.setPen(QPen(colors["drop"], 2))
             painter.drawLine(int(x), y, int(x), y + TRACK_H)
 
         for value in self.markers:
             mx = self._time_to_x(value)
             if 0 <= mx <= width:
-                painter.setPen(QPen(QColor("#ffb300"), 1, Qt.PenStyle.DashLine))
+                painter.setPen(QPen(colors["marker"], 1, Qt.PenStyle.DashLine))
                 painter.drawLine(int(mx), RULER_H, int(mx), bottom)
-                painter.setBrush(QBrush(QColor("#ffb300")))
+                painter.setBrush(QBrush(colors["marker"]))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.drawPolygon(
                     [
@@ -803,9 +967,9 @@ class TimelineWidget(QWidget):
 
         px = self._time_to_x(self.playhead)
         if 0 <= px <= width:
-            painter.setPen(QPen(QColor("#ff5252"), 2))
+            painter.setPen(QPen(colors["playhead"], 2))
             painter.drawLine(int(px), RULER_H, int(px), bottom)
-            painter.setBrush(QBrush(QColor("#ff5252")))
+            painter.setBrush(QBrush(colors["playhead"]))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.drawPolygon(
                 [
@@ -823,11 +987,12 @@ class TimelineWidget(QWidget):
         return 600.0
 
     def _draw_clip(self, painter: QPainter, clip: TimelineClip, rect: QRectF) -> None:
+        colors = _ui_colors()
         selected = clip.clip_id in self.selected_ids
         base = QColor(clip.color)
         if selected:
             base = base.lighter(125)
-        painter.setPen(QPen(QColor("#101010"), 1))
+        painter.setPen(QPen(colors["clip_outline"], 1))
         painter.setBrush(QBrush(base))
         painter.drawRoundedRect(rect, 4, 4)
         painter.setClipRect(rect)
@@ -845,16 +1010,37 @@ class TimelineWidget(QWidget):
             label,
         )
 
-        # Waveform where only the peaks inside [in_point, out_point] are drawn
-        if self.waveforms and clip.peaks and rect.height() > 20:
-            body_top = rect.top() + 20
-            body_height = rect.bottom() - body_top - 4
-            if body_height > 2:
+        body_top = rect.top() + 20
+        body_height = rect.bottom() - body_top - 4
+        if self.waveforms and rect.height() > 20 and body_height > 2:
+            shown_thumbs = (
+                clip.visible_thumbnails() if clip.media.kind == "movie" else []
+            )
+            if shown_thumbs:
+                slot = rect.width() / len(shown_thumbs)
+                for index, image in enumerate(shown_thumbs):
+                    x = rect.left() + index * slot
+                    scaled = image.scaled(
+                        max(1, int(slot)),
+                        max(1, int(body_height)),
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                    painter.drawImage(
+                        QRectF(
+                            x + (slot - scaled.width()) / 2,
+                            body_top + (body_height - scaled.height()) / 2,
+                            scaled.width(),
+                            scaled.height(),
+                        ),
+                        scaled,
+                    )
+            elif clip.peaks:
                 shown = clip.visible_peaks()
                 if len(shown) > rect.width() > 0:
                     stride = max(1, len(shown) // int(rect.width()))
                     shown = shown[::stride]
-                painter.setPen(QPen(QColor(255, 255, 255, 110)))
+                painter.setPen(QPen(colors["waveform"]))
                 step = rect.width() / max(1, len(shown))
                 mid = body_top + body_height / 2
                 for index, peak in enumerate(shown):
@@ -986,7 +1172,9 @@ class TimelineWidget(QWidget):
                     base = state["out"] if state["out"] is not None else source
                     limit = 36000.0
                 else:
-                    limit = source if source > 0 else (state["out"] or 0.0) + max(0.0, dt)
+                    limit = (
+                        source if source > 0 else (state["out"] or 0.0) + max(0.0, dt)
+                    )
                     base = state["out"] if state["out"] is not None else limit
                 new_out = min(limit, max(clip.in_point + MIN_CLIP_LEN, base + dt))
                 if new_out != clip.out_point:
@@ -1096,9 +1284,7 @@ class TimelineWidget(QWidget):
             self.files_dropped.emit(paths, start, track)
         self.update()
 
-    def _on_peaks_ready(
-        self, clip_id: str, path: str, peaks, covered: float
-    ) -> None:
+    def _on_peaks_ready(self, clip_id: str, path: str, peaks, covered: float) -> None:
         changed = False
         for clip in self.clips:
             if clip.clip_id == clip_id or (
@@ -1106,6 +1292,17 @@ class TimelineWidget(QWidget):
             ):
                 clip.peaks = peaks
                 clip.peaks_duration = covered
+                changed = True
+        if changed:
+            self.update()
+
+    def _on_thumbs_ready(self, clip_id: str, path: str, images) -> None:
+        changed = False
+        for clip in self.clips:
+            if clip.clip_id == clip_id or (
+                clip.thumbnails is None and clip.media.path == path
+            ):
+                clip.thumbnails = images
                 changed = True
         if changed:
             self.update()
