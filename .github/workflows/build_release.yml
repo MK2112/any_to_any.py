@@ -13,15 +13,15 @@ jobs:
         include:
           - os: windows-latest
             artifact_name: AnyToAny.exe
-            artifact_path: dist/AnyToAny.exe
-            artifact_upload_path: dist/AnyToAny.exe
-            asset_name: AnyToAny-windows.exe
+            artifact_path: dist/AnyToAny/AnyToAny.exe
+            artifact_upload_path: dist/AnyToAny-windows.zip
+            asset_name: AnyToAny-windows.zip
             python_version: '3.11'
           - os: ubuntu-22.04
             artifact_name: AnyToAny
-            artifact_path: dist/AnyToAny
-            artifact_upload_path: dist/AnyToAny
-            asset_name: AnyToAny-linux
+            artifact_path: dist/AnyToAny/AnyToAny
+            artifact_upload_path: dist/AnyToAny-linux.tar.gz
+            asset_name: AnyToAny-linux.tar.gz
             python_version: '3.12'
 
     steps:
@@ -73,6 +73,16 @@ jobs:
 
       - name: Build executable
         run: python gui/build.py
+
+      - name: Package Windows build
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path dist/AnyToAny/* -DestinationPath dist/AnyToAny-windows.zip -Force
+
+      - name: Package Linux build
+        if: runner.os == 'Linux'
+        run: tar -czf dist/AnyToAny-linux.tar.gz -C dist AnyToAny
 
       - name: Assert no bundled ffmpeg binary (Linux)
         if: runner.os == 'Linux'

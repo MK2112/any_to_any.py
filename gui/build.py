@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 # Windows: choco install upx
 ##
 
+
 def clean_build():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     for dir_name in ["build", "dist"]:
@@ -38,11 +39,11 @@ def _prepare_windows_icon(repo_root: str) -> str | None:
     ]
 
     source_icon = next((p for p in icon_candidates if os.path.exists(p)), None)
-    
+
     if not source_icon:
         print("No app icon provided. Using default executable icon.")
         return None
-    
+
     if source_icon.lower().endswith(".ico"):
         print(f"Using Windows .ico icon: {source_icon}")
         return source_icon
@@ -59,7 +60,15 @@ def _prepare_windows_icon(repo_root: str) -> str | None:
             img.save(
                 out_ico,
                 format="ICO",
-                sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+                sizes=[
+                    (16, 16),
+                    (24, 24),
+                    (32, 32),
+                    (48, 48),
+                    (64, 64),
+                    (128, 128),
+                    (256, 256),
+                ],
             )
 
         print(f"Converted icon for Windows executable: {source_icon} -> {out_ico}")
@@ -92,19 +101,18 @@ def build_executable():
 
     system = platform.system()
     if system == "Windows":
-        common_exec_args.extend(["--onefile", "--noupx"])
+        common_exec_args.extend(["--onedir", "--noupx"])
         icon_path = _prepare_windows_icon(repo_root)
         if icon_path:
             common_exec_args.append(f"--icon={icon_path}")
         print("UPX disabled on Windows to avoid python DLL load failures.")
     else:
-        common_exec_args.append("--onefile")
+        common_exec_args.append("--onedir")
         upx_exclude = []
         if system == "Linux":
             # binutils' strip on Ubuntu 22.04 (2.38) breaks the ELF segment
-            # alignment of numpy's vendored OpenBLAS, making the frozen app
-            # fail at import time. Keep it unstripped and also skip UPX for
-            # the OpenBLAS library as an extra safeguard.
+            # alignment of numpy's vendored OpenBLAS, so
+            # keep it unstripped, skip UPX for OpenBLAS library
             upx_exclude.append("--upx-exclude=libscipy_openblas*.so")
         else:
             common_exec_args.append("--strip")
@@ -121,30 +129,34 @@ def build_executable():
         else:
             print(f"Warning: Data directory not found, skipping: {data_path}")
 
-    common_exec_args.extend([
-        "--hidden-import=PyQt6",
-        "--hidden-import=PIL",
-        "--hidden-import=moviepy",
-        "--hidden-import=mutagen",
-        "--collect-all=numpy",
-        "--collect-all=imageio",
-        "--hidden-import=imageio_ffmpeg",
-        "--hidden-import=docx",
-        "--hidden-import=pptx",
-        "--hidden-import=mammoth",
-        "--collect-all=reportlab",
-        "--hidden-import=markdownify",
-        "--hidden-import=pymupdf",
-        "--exclude-module=pymupdf.layout",
-        "--exclude-module=pymupdf4llm",
-    ])
+    common_exec_args.extend(
+        [
+            "--hidden-import=PyQt6",
+            "--hidden-import=PIL",
+            "--hidden-import=moviepy",
+            "--hidden-import=mutagen",
+            "--collect-all=numpy",
+            "--collect-all=imageio",
+            "--hidden-import=imageio_ffmpeg",
+            "--hidden-import=docx",
+            "--hidden-import=pptx",
+            "--hidden-import=mammoth",
+            "--collect-all=reportlab",
+            "--hidden-import=markdownify",
+            "--hidden-import=pymupdf",
+            "--exclude-module=pymupdf.layout",
+            "--exclude-module=pymupdf4llm",
+        ]
+    )
 
     if platform.system() != "Windows":
-        common_exec_args.extend([
-            "--hidden-import=weasyprint",
-            "--collect-all=weasyprint",
-            "--collect-all=cffi",
-        ])
+        common_exec_args.extend(
+            [
+                "--hidden-import=weasyprint",
+                "--collect-all=weasyprint",
+                "--collect-all=cffi",
+            ]
+        )
 
     try:
         plugins_path = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath))
@@ -167,14 +179,18 @@ def build_executable():
         print("The application might not work correctly without the plugins.")
 
     common_exec_args.append("gui/qt_app.py")
-    common_exec_args.append("--runtime-hook=gui/force_system_ffmpeg.py") # system ffmpeg
-    common_exec_args.extend([
-        "--hidden-import=PyQt6.QtCore",
-        "--hidden-import=PyQt6.QtGui",
-        "--hidden-import=PyQt6.QtWidgets",
-        "--hidden-import=PyQt6.QtNetwork",
-        "--hidden-import=PyQt6.QtMultimedia",
-    ])
+    common_exec_args.append(
+        "--runtime-hook=gui/force_system_ffmpeg.py"
+    )  # system ffmpeg
+    common_exec_args.extend(
+        [
+            "--hidden-import=PyQt6.QtCore",
+            "--hidden-import=PyQt6.QtGui",
+            "--hidden-import=PyQt6.QtWidgets",
+            "--hidden-import=PyQt6.QtNetwork",
+            "--hidden-import=PyQt6.QtMultimedia",
+        ]
+    )
 
     PyInstaller.__main__.run(common_exec_args)
 
@@ -182,7 +198,9 @@ def build_executable():
 def main():
     clean_build()
     build_executable()
-    print(f"\n[>] Build completed successfully!\nExecutable located in: {os.path.abspath('dist')}")
+    print(
+        f"\n[>] Build completed successfully!\nExecutable located in: {os.path.abspath('dist')}"
+    )
 
 
 if __name__ == "__main__":
