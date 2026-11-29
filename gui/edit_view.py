@@ -1259,9 +1259,8 @@ class EditView(QWidget):
                 lead = min(PREVIEW_LEAD, max(0.05, clip.length * 0.5))
                 if clip.start - lead <= now < audible_from:
                     self._prepare_voice(clip)
-                    if (
-                        now >= clip.start - REWIND_LEAD
-                        and not self._voice_warmed.get(clip_id, False)
+                    if now >= clip.start - REWIND_LEAD and not self._voice_warmed.get(
+                        clip_id, False
                     ):
                         voice = self._prepared.get(clip_id)
                         if voice is not None:
@@ -1682,6 +1681,14 @@ class EditView(QWidget):
         self.set_export_enabled(True)
         self._update_clip_properties()
 
+    def _finalize_export_thread(self) -> None:
+        thread = self.export_thread
+        if thread is None:
+            return
+        if thread.isRunning():
+            thread.wait(5000)
+        self.export_thread = None
+
     def _on_export_progress(self, info: dict) -> None:
         value = info.get("progress")
         status = info.get("status", "")
@@ -1697,7 +1704,7 @@ class EditView(QWidget):
             self.status_label.setText(message)
 
     def _on_export_finished(self, job_id, output_dir, produced: bool) -> None:
-        self.export_thread = None
+        self._finalize_export_thread()
         self.progress_bar.setValue(100)
         message = (
             self._tr("edit_render_done")
@@ -1716,7 +1723,7 @@ class EditView(QWidget):
             self.main._open_file_location(output_dir)
 
     def _on_export_error(self, message: str) -> None:
-        self.export_thread = None
+        self._finalize_export_thread()
         self.progress_bar.setValue(0)
         self.status_label.setText(self._tr("edit_render_failed"))
         self.show_message(f"{self._tr('edit_render_failed')}: {message}")
@@ -1727,7 +1734,7 @@ class EditView(QWidget):
         )
 
     def _on_export_cancelled(self, job_id) -> None:
-        self.export_thread = None
+        self._finalize_export_thread()
         self.progress_bar.setValue(0)
         self.status_label.setText(self._tr("edit_render_cancelled"))
         self.show_message(self._tr("edit_render_cancelled"))
