@@ -90,6 +90,7 @@ def build_executable():
         "--windowed",
         "--noconfirm",
         "--clean",
+        "--contents-directory=any2any_data",
         "--additional-hooks-dir=gui/pyinstaller_hooks",
         "--exclude-module=_tkinter",
         "--exclude-module=matplotlib.tests",
