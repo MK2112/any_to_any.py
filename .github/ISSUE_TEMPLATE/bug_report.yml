@@ -1,0 +1,129 @@
+name: Bug report
+description: Something is broken or does not behave as documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        **Do not report security vulnerabilities here.** Use
+        [private vulnerability reporting](https://github.com/MK2112/any_to_any.py/security/advisories/new)
+        instead, as described in [SECURITY.md](https://github.com/MK2112/any_to_any.py/blob/main/SECURITY.md).
+
+        Before opening this issue, please:
+        - Search [existing issues](https://github.com/MK2112/any_to_any.py/issues) for the same problem.
+        - Try the latest commit on `main` or the latest release.
+        - Run `python any_to_any.py --formats` and `python any_to_any.py --help` to confirm your FFmpeg setup and available options.
+
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface
+      description: Where does the problem occur?
+      options:
+        - Command line (python any_to_any.py)
+        - Web interface (python any_to_any.py -w)
+        - REST API / webhooks
+        - Docker Compose
+        - GUI from source (python gui/qt_app.py)
+        - Prebuilt GUI binary (AnyToAny)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: |
+        Release tag, commit hash or version string displayed by the app.
+        (`AnyToAny --version`, `python any_to_any.py --help`, or `docker compose images`)
+      placeholder: "1.2.0 / commit abc1234"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - macOS
+        - Docker (any host OS)
+        - Other (describe below)
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Python and FFmpeg versions
+      description: |
+        Output of `python --version` and `ffmpeg -version` (first line is enough).
+        Skip this if you used the prebuilt GUI binary.
+      placeholder: "Python 3.12.4, ffmpeg 8.0.1"
+    validations:
+      required: false
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command or steps used
+      description: The exact command you ran, or the steps you took in the GUI/web interface.
+      placeholder: python any_to_any.py -i ./input -f mp3 -q high
+      render: bash
+    validations:
+      required: true
+
+  - type: textarea
+    id: input-files
+    attributes:
+      label: Input file(s)
+      description: |
+        Format(s) of the input, and anything unusual about them
+        (very large, unusual codec, missing audio track, non-ASCII file names, ...).
+        Do not upload copyrighted or private media.
+      placeholder: "2 MP4 files (H.264/AAC, 1080p), ~1.5 GB each"
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+      description: Describe the actual behaviour, including the full error message if there is one.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected to happen
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and output
+      description: |
+        Paste the terminal output, the GUI log or `docker compose logs`.
+        The output of `python any_to_any.py --formats` is often helpful too.
+        This will be rendered as code, so no backticks are needed.
+      render: shell
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I am running the latest version or the latest commit on `main`.
+          required: true
+        - label: I have read the relevant section of the README.
+          required: true

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/MK2112/any_to_any.py/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue.
+  - name: Usage questions and setup help
+    url: https://github.com/MK2112/any_to_any.py/blob/main/README.md
+    about: Installation, supported formats, CLI parameters, Docker and REST API usage.
+  - name: Contributing guidelines
+    url: https://github.com/MK2112/any_to_any.py/blob/main/CONTRIBUTING.md
+    about: How to set up a development environment and submit changes.

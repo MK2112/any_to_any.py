@@ -1,0 +1,84 @@
+name: Feature request
+description: Suggest a new capability or an improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve any_to_any.py.
+
+        Please search [existing issues](https://github.com/MK2112/any_to_any.py/issues) first —
+        someone may already have suggested the same thing.
+
+        This project is a thin, dependable layer over FFmpeg. Requests that fit its scope
+        (conversion, merging, concatenation, splitting, metadata, batch/dropzone workflows)
+        are much easier to accept than ones that turn it into a general-purpose media editor.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of the project does this concern?
+      options:
+        - Format or codec support
+        - Command line interface
+        - Web interface
+        - REST API / webhooks
+        - GUI
+        - Docker / deployment
+        - Metadata handling
+        - Documentation
+        - Performance
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: |
+        I convert a lot of lecture recordings and always have to ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: |
+        What should the project do instead? If it affects the command line,
+        show how the command would look.
+      placeholder: |
+        python any_to_any.py -i ./input -f mp3 --example-flag
+      render: bash
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing flags, other tools, or workarounds you have tried.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Additional context
+      description: Mockups, links to relevant FFmpeg options, or example files.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: This request is about any_to_any.py itself, not a third-party dependency such as FFmpeg.
+          required: true
