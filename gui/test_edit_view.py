@@ -651,6 +651,7 @@ def test_double_click_clip_focuses_properties(main_window, qapp):
     from PyQt6.QtGui import QMouseEvent
 
     main_window.show()
+    qapp.setActiveWindow(main_window)
     main_window.tab_widget.setCurrentIndex(1)
     qapp.processEvents()
     ev = main_window.edit_view
