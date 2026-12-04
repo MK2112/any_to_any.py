@@ -15,7 +15,7 @@ Every contribution is appreciated, be it a bug fix, a new feature, an improvemen
 
 ## Getting Started
 
-1. Fork the repository, then clone your fork:
+1. Fork the repository, then clone your own fork:
 ```bash
 git clone https://github.com/<your-username>/any_to_any.py.git
 cd any_to_any.py
