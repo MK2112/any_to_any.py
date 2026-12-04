@@ -53,4 +53,9 @@ LANGUAGE_CODES = {
     "sr_BA": "Serbian",
     "sr_ME": "Serbian",
     "bs_BA": "Bosnian",
+    "ha_NG": "Hausa",
+    "et_EE": "Estonian",
+    "lv_LV": "Latvian",
+    "lt_LT": "Lithuanian",
+    "gu_IN": "Gujarati",
 }

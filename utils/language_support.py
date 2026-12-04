@@ -7,7 +7,8 @@ from utils.languages import MANDARIN_SIMPLIFIED, JAPANESE, FRENCH, SPANISH, ITAL
 from utils.languages import POLISH, HINDI, UKRAINIAN, ARABIC, INDONESIAN, TURKISH, VIETNAMESE, THAI, DUTCH, SWEDISH, DANISH
 from utils.languages import FINNISH, NORWEGIAN, ICELANDIC, HEBREW, CZECH, ROMANIAN, MALAY, BULGARIAN, HUNGARIAN, GREEK, SLOVAK
 from utils.languages import MANDARIN_TRADITIONAL, FARSI, BENGALI, URDU, SWAHILI, PUNJABI_INDIAN, PUNJABI_PAKISTAN, TAGALOG
-from utils.languages import BURMESE, TAMIL, TELUGU, MARATHI, CANTONESE, CATALAN, CROATIAN, SERBIAN, BOSNIAN
+from utils.languages import BURMESE, TAMIL, TELUGU, MARATHI, CANTONESE, CATALAN, CROATIAN, SERBIAN, BOSNIAN, HAUSA, ESTONIAN
+from utils.languages import LATVIAN, LITHUANIAN, GUJARATI
 
 LANGUAGE_CODES = CODES
 
@@ -63,11 +64,15 @@ TRANSLATIONS = {
     "Croatian": CROATIAN,
     "Serbian": SERBIAN,
     "Bosnian": BOSNIAN,
+    "Hausa": HAUSA,
+    "Estonian": ESTONIAN,
+    "Latvian": LATVIAN,
+    "Lithuanian": LITHUANIAN,
+    "Gujarati": GUJARATI,
 }
 
 
 def get_system_language():
-    # Detect the OS language (Linux and Windows)
     candidates = []
     try:
         loc = locale.getlocale()[0]
