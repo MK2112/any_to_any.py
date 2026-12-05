@@ -68,6 +68,19 @@ def client(reset_web_globals):
     return w.app.test_client()
 
 
+def test_session_cookie_is_secure_behind_tls_terminating_proxy(client):
+    response = client.get("/", headers={"X-Forwarded-Proto": "https"})
+    cookie = response.headers.get("Set-Cookie")
+    assert cookie is not None
+    assert "Secure" in cookie
+
+
+def test_session_cookie_is_not_secure_without_tls(client):
+    response = client.get("/")
+    cookie = response.headers.get("Set-Cookie", "")
+    assert "Secure" not in cookie
+
+
 @pytest.fixture
 def tmp_storage(tmp_path, monkeypatch):
     monkeypatch.setitem(w.app.config, "UPLOADED_FILES_DEST", str(tmp_path / "uploads"))

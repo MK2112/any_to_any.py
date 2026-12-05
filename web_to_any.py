@@ -21,6 +21,7 @@ from functools import wraps, lru_cache
 from datetime import datetime, timedelta
 from werkzeug.exceptions import HTTPException
 from concurrent.futures import ThreadPoolExecutor
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_uploads import UploadSet, configure_uploads, ALL
 from core.utils.resolution import available_resolutions, normalize_resolution
 from core.utils.file_handler import ConversionCancelled, FFmpegProcessTracker
@@ -31,6 +32,7 @@ from flask import Flask, render_template, request, send_file, jsonify, abort, se
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app = Flask(__name__, template_folder=os.path.join(_BASE_DIR, "templates"))
 app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
 app.config.update(
     MAX_CONTENT_LENGTH=5 * 1024**3,  # 5 GiB max request size
@@ -725,7 +727,6 @@ def send_to_backend(
     except (Exception, SystemExit) as e:
         error = e
     finally:
-        # Decide completion atomically with cancellation and publish only after cleanup.
         with _job_lock:
             cancelled = cancel_event is not None and cancel_event.is_set()
             had_output = _has_output_files(output)
