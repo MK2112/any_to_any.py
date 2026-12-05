@@ -186,6 +186,70 @@ def test_failed_job_persists_error_for_webhook(api_client, monkeypatch):
     assert payload["error"] == "conversion exploded"
 
 
+def test_finalization_does_not_hold_job_lock_during_filesystem_work(
+    api_client, monkeypatch
+):
+    _, tmp_path = api_client
+    job_id = "e" * 32
+    up_dir = tmp_path / "uploads" / job_id
+    cv_dir = tmp_path / "converted" / job_id
+    up_dir.mkdir(parents=True)
+    cv_dir.mkdir(parents=True)
+    (up_dir / "photo.png").write_bytes(b"pngdata")
+
+    with w._job_lock:
+        w._job_records[job_id] = {
+            "upload_dir": str(up_dir),
+            "converted_dir": str(cv_dir),
+            "status": "queued",
+            "cancel_event": threading.Event(),
+            "cleanup_lock": threading.Lock(),
+        }
+
+    class NoopController:
+        def __init__(self):
+            self.prog_logger = types.SimpleNamespace(
+                job_id=job_id, shared_progress_dict=w.shared_progress_dict
+            )
+            self.file_handler = types.SimpleNamespace()
+
+        def run(self, **kwargs):
+            pass
+
+    real_has_output_files = w._has_output_files
+    real_preserve = w._preserve_unconverted_inputs
+    lock_states = []
+
+    def spy_has_output_files(path):
+        lock_states.append(("has_output_files", w._job_lock.locked()))
+        return real_has_output_files(path)
+
+    def spy_preserve_unconverted_inputs(input_dir, output_dir):
+        lock_states.append(("preserve_unconverted_inputs", w._job_lock.locked()))
+        return real_preserve(input_dir, output_dir)
+
+    monkeypatch.setattr(w, "_has_output_files", spy_has_output_files)
+    monkeypatch.setattr(w, "_preserve_unconverted_inputs", spy_preserve_unconverted_inputs)
+
+    w.send_to_backend(
+        NoopController(),
+        [str(up_dir)],
+        "jpeg",
+        str(cv_dir),
+        None,
+        "high",
+        None,
+        False,
+        False,
+    )
+
+    assert lock_states
+    assert all(not held for _, held in lock_states), lock_states
+    assert (cv_dir / "photo.png").exists()  # unconverted input was preserved
+    with w._job_lock:
+        assert w._job_records[job_id]["status"] == "done"
+
+
 def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
     client, _ = api_client
     headers = {"X-API-Key": "test-key"}

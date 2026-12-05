@@ -11,6 +11,7 @@ import secrets
 import zipfile
 import tempfile
 import threading
+import contextlib
 import subprocess
 import utils.language_support as lang
 
@@ -727,27 +728,29 @@ def send_to_backend(
     except (Exception, SystemExit) as e:
         error = e
     finally:
-        with _job_lock:
-            cancelled = cancel_event is not None and cancel_event.is_set()
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        fs_lock = record.get("cleanup_lock") if record else None
+        with fs_lock if fs_lock is not None else contextlib.nullcontext():
             had_output = _has_output_files(output)
             preserved = 0
             if not cancelled and input_path_args and os.path.exists(input_path_args[0]):
                 preserved = _preserve_unconverted_inputs(input_path_args[0], output)
                 if not _has_output_files(input_path_args[0]):
                     shutil.rmtree(input_path_args[0], ignore_errors=True)
-            if (
-                not cancelled
-                and total_files > 0
-                and not had_output
-                and not preserved
-                and not error
-            ):
-                error = RuntimeError("No output files were produced")
-            status = "cancelled" if cancelled else ("error" if error else "done")
-            error_message = (
-                _conversion_error_message(error) if error and not cancelled else None
-            )
-            completed_at = time.time()
+        if (
+            not cancelled
+            and total_files > 0
+            and not had_output
+            and not preserved
+            and not error
+        ):
+            error = RuntimeError("No output files were produced")
+        status = "cancelled" if cancelled else ("error" if error else "done")
+        error_message = (
+            _conversion_error_message(error) if error and not cancelled else None
+        )
+        completed_at = time.time()
+        with _job_lock:
             if record:
                 record.update(
                     status=status,
@@ -755,15 +758,15 @@ def send_to_backend(
                     updated_at=completed_at,
                     error=error_message,
                 )
-            if job_id and shared_dict is not None:
-                with progress_lock:
-                    progress = shared_dict.get(job_id)
-                    if progress is not None:
-                        progress.update(status=status, error=error_message,
-                                        completed_at=completed_at, last_updated=completed_at)
-                        if status == "done":
-                            progress.update(progress=total_files * 100, total=total_files * 100,
-                                            completed_files=total_files, progress_percent=100)
+        if job_id and shared_dict is not None:
+            with progress_lock:
+                progress = shared_dict.get(job_id)
+                if progress is not None:
+                    progress.update(status=status, error=error_message,
+                                    completed_at=completed_at, last_updated=completed_at)
+                    if status == "done":
+                        progress.update(progress=total_files * 100, total=total_files * 100,
+                                        completed_files=total_files, progress_percent=100)
     if error and not cancelled:
         raise error
 
@@ -771,7 +774,6 @@ def send_to_backend(
 def create_conversion_endpoint(merge: bool = False, concat: bool = False):
     @_rate_check(max_req=30, window=3600)
     def endpoint():
-        # Validate the CSRF token for all POST requests
         _require_csrf()
 
         job_id = None
