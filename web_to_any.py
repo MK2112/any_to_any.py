@@ -1106,7 +1106,7 @@ def api_create_job():
         fmt, up_dir, cv_dir, job_id, resolution, metadata_mode = process_params()
         webhook_url = (request.form.get("webhook_url") or "").strip() or None
         if webhook_url and not webhook_url.startswith(("http://", "https://")):
-            return jsonify({"error": "webhook_url must be an http(s) URL"}), 400
+            abort(400, "webhook_url must be an http(s) URL")
         with _job_lock:
             record = _job_records[job_id]
             record["webhook_url"] = webhook_url

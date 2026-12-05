@@ -1,14 +1,14 @@
-import hmac
-import hashlib
 import io
-import json
 import os
 import sys
+import hmac
+import json
 import time
+import hashlib
 import zipfile
+import threading
 
 import pytest
-
 import web_to_any as w
 
 
@@ -87,7 +87,6 @@ def test_api_bearer_key_and_expired_token(api_client):
         client.post("/api/jobs", headers={"Authorization": "Bearer nope"}).status_code
         == 401
     )
-    # The bearer key is accepted (the request fails later only for missing files).
     assert (
         client.post("/api/jobs", headers={"Authorization": "Bearer test-key"}).status_code
         == 400
@@ -176,8 +175,33 @@ def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
     assert payload["status"] == "cancelled"
 
 
+def test_invalid_webhook_releases_slot_and_storage(api_client, monkeypatch):
+    client, tmp_path = api_client
+    monkeypatch.setattr(w, "_job_slots", threading.BoundedSemaphore(1))
+
+    response = client.post(
+        "/api/jobs",
+        headers={"X-API-Key": "test-key"},
+        data={
+            "files": [(io.BytesIO(b"pngdata"), "photo.png")],
+            "conversionType": "jpeg",
+            "webhook_url": "ftp://example.com/hook",
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "webhook_url must be an http(s) URL"
+
+    assert w._job_slots.acquire(blocking=False), "conversion slot was leaked"
+    w._job_slots.release()
+    with w._job_lock:
+        assert w._job_records == {}
+        assert w._job_owners == {}
+    assert list((tmp_path / "uploads").iterdir()) == []
+    assert list((tmp_path / "converted").iterdir()) == []
+
+
 def test_api_secret_is_bytes(api_client):
-    # hmac.new() requires bytes; a string SECRET_KEY must be normalized.
     assert isinstance(w.app.config["API_SECRET"], bytes)
 
 
