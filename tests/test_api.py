@@ -250,6 +250,63 @@ def test_finalization_does_not_hold_job_lock_during_filesystem_work(
         assert w._job_records[job_id]["status"] == "done"
 
 
+def test_api_status_keeps_terminal_progress_after_cache_eviction(api_client, monkeypatch):
+    client, _ = api_client
+    headers = {"X-API-Key": "test-key"}
+    from concurrent.futures import Future
+
+    pending = Future()
+    monkeypatch.setattr(w._job_executor, "submit", lambda *args, **kwargs: pending)
+
+    response = client.post(
+        "/api/jobs",
+        headers=headers,
+        data={
+            "files": [
+                (io.BytesIO(b"pngdata"), "one.png"),
+                (io.BytesIO(b"pngdata"), "two.png"),
+            ],
+            "conversionType": "jpeg",
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 202, response.get_data(as_text=True)
+    job_id = response.get_json()["job_id"]
+
+    with w._job_lock:
+        record = dict(w._job_records[job_id])
+
+    class NoopController:
+        def __init__(self):
+            self.prog_logger = types.SimpleNamespace(
+                job_id=job_id, shared_progress_dict=w.shared_progress_dict
+            )
+            self.file_handler = types.SimpleNamespace()
+
+        def run(self, **kwargs):
+            pass
+
+    w.send_to_backend(
+        NoopController(),
+        [record["upload_dir"]],
+        "jpeg",
+        record["converted_dir"],
+        None,
+        "high",
+        None,
+        False,
+        False,
+    )
+    pending.set_result(None)
+    w._forget_progress(job_id)
+
+    payload = client.get(f"/api/jobs/{job_id}", headers=headers).get_json()
+    assert payload["status"] == "done"
+    assert payload["progress_percent"] == 100
+    assert payload["completed_files"] == 2
+    assert payload["total_files"] == 2
+
+
 def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
     client, _ = api_client
     headers = {"X-API-Key": "test-key"}

@@ -1096,11 +1096,17 @@ def _send_webhook(job_id: str) -> None:
 
 
 def _api_job_finished(job_id: str, future) -> None:
-    # Runs on the executor's completion thread, after send_to_backend has
-    # published the final job status.
     try:
         if future.cancelled():
             _set_job_status(job_id, "cancelled", time.time())
+        with progress_lock:
+            progress = shared_progress_dict.get(job_id)
+            snapshot = dict(progress) if progress is not None else None
+        if snapshot is not None:
+            with _job_lock:
+                record = _job_records.get(job_id)
+                if record is not None:
+                    record["final_progress"] = snapshot
         _send_webhook(job_id)
     finally:
         _job_slots.release()
@@ -1183,6 +1189,8 @@ def api_get_job(job_id):
         return jsonify({"error": "Job not found"}), 404
     with progress_lock:
         progress = dict(shared_progress_dict.get(job_id, {}))
+    if not progress:
+        progress = dict(record.get("final_progress") or {})
     payload = {
         "job_id": job_id,
         "status": record.get("status"),
