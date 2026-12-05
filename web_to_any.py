@@ -743,14 +743,22 @@ def send_to_backend(
             ):
                 error = RuntimeError("No output files were produced")
             status = "cancelled" if cancelled else ("error" if error else "done")
+            error_message = (
+                _conversion_error_message(error) if error and not cancelled else None
+            )
             completed_at = time.time()
             if record:
-                record.update(status=status, completed_at=completed_at, updated_at=completed_at)
+                record.update(
+                    status=status,
+                    completed_at=completed_at,
+                    updated_at=completed_at,
+                    error=error_message,
+                )
             if job_id and shared_dict is not None:
                 with progress_lock:
                     progress = shared_dict.get(job_id)
                     if progress is not None:
-                        progress.update(status=status, error=_conversion_error_message(error) if error and not cancelled else None,
+                        progress.update(status=status, error=error_message,
                                         completed_at=completed_at, last_updated=completed_at)
                         if status == "done":
                             progress.update(progress=total_files * 100, total=total_files * 100,

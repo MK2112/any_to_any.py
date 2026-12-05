@@ -6,6 +6,7 @@ import json
 import time
 import hashlib
 import zipfile
+import types
 import threading
 
 import pytest
@@ -121,6 +122,68 @@ def test_webhook_payload_is_signed(api_client, monkeypatch):
     ).hexdigest()
     assert captured["headers"]["X-Any2Any-Signature"] == f"sha256={expected}"
     assert json.loads(captured["data"])["status"] == "done"
+
+
+def test_failed_job_persists_error_for_webhook(api_client, monkeypatch):
+    _, tmp_path = api_client
+    job_id = "d" * 32
+    up_dir = tmp_path / "uploads" / job_id
+    cv_dir = tmp_path / "converted" / job_id
+    up_dir.mkdir(parents=True)
+    cv_dir.mkdir(parents=True)
+    (up_dir / "photo.png").write_bytes(b"pngdata")
+
+    with w._job_lock:
+        w._job_records[job_id] = {
+            "webhook_url": "https://example.com/hook",
+            "upload_dir": str(up_dir),
+            "converted_dir": str(cv_dir),
+            "status": "queued",
+            "cancel_event": threading.Event(),
+        }
+
+    class FailingController:
+        def __init__(self):
+            self.prog_logger = types.SimpleNamespace(
+                job_id=job_id, shared_progress_dict=w.shared_progress_dict
+            )
+            self.file_handler = types.SimpleNamespace()
+
+        def run(self, **kwargs):
+            raise RuntimeError("conversion exploded")
+
+    captured = {}
+
+    class FakeRequests:
+        @staticmethod
+        def post(url, data=None, headers=None, timeout=None):
+            captured.update(url=url, data=data, headers=headers)
+
+    monkeypatch.setitem(sys.modules, "requests", FakeRequests)
+
+    with pytest.raises(RuntimeError, match="conversion exploded"):
+        w.send_to_backend(
+            FailingController(),
+            [str(up_dir)],
+            "jpeg",
+            str(cv_dir),
+            None,
+            "high",
+            None,
+            False,
+            False,
+        )
+
+    with w._job_lock:
+        record = w._job_records[job_id]
+        assert record["status"] == "error"
+        assert record["error"] == "conversion exploded"
+
+    w._send_webhook(job_id)
+    payload = json.loads(captured["data"])
+    assert payload["event"] == "job.error"
+    assert payload["status"] == "error"
+    assert payload["error"] == "conversion exploded"
 
 
 def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
