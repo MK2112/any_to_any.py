@@ -232,13 +232,13 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
             start = float(item.get("start") or 0.0)
             track = int(item.get("track") or 0)
             track_state = tracks.get(track) or {}
-            track_volume = float(track_state.get("volume", 1.0) or 1.0)
+            track_volume = float(track_state.get("volume", 1.0))
             muted = (
                 bool(item.get("muted"))
                 or bool(track_state.get("muted"))
                 or (any_solo and not bool(track_state.get("solo")))
             )
-            volume = float(item.get("volume", 1.0) or 1.0) * track_volume
+            volume = float(item.get("volume", 1.0)) * track_volume
             report(
                 int(70 * (index + 1) / max(1, len(clips))),
                 f"Compositing {index + 1}/{len(clips)}",

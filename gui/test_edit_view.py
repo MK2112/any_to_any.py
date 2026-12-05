@@ -1498,6 +1498,16 @@ def test_clip_volume_and_mute_round_trip(main_window):
     assert restored.muted is True
 
 
+def test_zero_clip_volume_round_trip(main_window):
+    ev = main_window.edit_view
+    ev.timeline.add_media(_media("/a.wav", 5.0), start=0, track=0)
+    ev.volume_spin.setValue(0)
+    state = ev.snapshot()
+    ev.timeline.clear()
+    ev.restore(state)
+    assert ev.timeline.clips[0].volume == 0.0
+
+
 def test_undo_redo_restores_timeline(main_window):
     ev = main_window.edit_view
     ev.timeline.add_media(_media("/a.wav", 5.0), start=0, track=0)
@@ -1594,7 +1604,12 @@ def test_render_timeline_applies_volume_and_mute(tmp_path):
              "start": 0, "volume": 1.5},
             {"path": "/silent.wav", "in": 0, "out": 3, "duration": 3,
              "start": 0, "muted": True},
+            {"path": "/clip_zero.wav", "in": 0, "out": 3, "duration": 3,
+             "start": 0, "volume": 0},
+            {"path": "/track_zero.wav", "in": 0, "out": 3, "duration": 3,
+             "start": 0, "volume": 1.0, "track": 1},
         ],
+        "track_states": {1: {"volume": 0.0}},
         "audio_codec": "libmp3lame",
     }
     output = tmp_path / "timeline.mp3"
@@ -1608,6 +1623,8 @@ def test_render_timeline_applies_volume_and_mute(tmp_path):
     assert output.exists()
     assert created[0].volume == 1.5
     assert created[1].volume is None
+    assert created[2].volume is None
+    assert created[3].volume is None
     assert len(composites[0].segments) == 1
 
 
@@ -1690,6 +1707,21 @@ def test_track_mute_solo_volume_and_lock_round_trip(main_window):
     
     ev.timeline.track_state(0)["solo"] = True
     assert ev._effective_volume(clip) == 0.0
+
+
+def test_zero_track_volume_is_not_treated_as_unset(main_window):
+    ev = main_window.edit_view
+    clip = ev.timeline.add_media(_media("/a.wav", 5.0), start=0, track=0)
+    ev.track_combo.setCurrentIndex(0)
+    ev.track_volume_spin.setValue(0)
+    assert ev.timeline.track_state(0)["volume"] == 0.0
+    ev._sync_track_controls()
+    assert ev.track_volume_spin.value() == 0
+    assert ev._effective_volume(clip) == 0.0
+    state = ev.snapshot()
+    ev.timeline.clear()
+    ev.restore(state)
+    assert ev.timeline.track_state(0)["volume"] == 0.0
 
 
 def test_locked_track_rejects_drag(main_window):

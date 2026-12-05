@@ -662,7 +662,7 @@ class EditView(QWidget):
                 in_point=float(entry.get("in") or 0.0),
                 out_point=entry.get("out"),
             )
-            clip.volume = float(entry.get("volume", 1.0) or 1.0)
+            clip.volume = float(entry.get("volume", 1.0))
             clip.muted = bool(entry.get("muted"))
             new_ids.append(clip.clip_id)
         if not new_ids:
@@ -1024,7 +1024,7 @@ class EditView(QWidget):
             button.blockSignals(False)
         self.track_volume_spin.blockSignals(True)
         self.track_volume_spin.setValue(
-            round(float(state.get("volume", 1.0) or 1.0) * 100)
+            round(float(state.get("volume", 1.0)) * 100)
         )
         self.track_volume_spin.blockSignals(False)
 
@@ -1054,7 +1054,7 @@ class EditView(QWidget):
             return 0.0
         return max(
             0.0,
-            min(1.0, clip.volume * float(state.get("volume", 1.0) or 1.0)),
+            min(1.0, clip.volume * float(state.get("volume", 1.0))),
         )
 
     def cut_at_playhead(self) -> None:
@@ -1814,7 +1814,7 @@ class EditView(QWidget):
                     in_point=entry.get("in", 0.0),
                     out_point=entry.get("out"),
                     color=entry.get("color") or CLIP_COLORS[0],
-                    volume=float(entry.get("volume", 1.0) or 1.0),
+                    volume=float(entry.get("volume", 1.0)),
                     muted=bool(entry.get("muted")),
                 )
             )
@@ -1836,7 +1836,6 @@ class EditView(QWidget):
                 self.mode_combo.setCurrentIndex(self.mode_combo.findData(state["mode"]))
         finally:
             self._restoring = False
-        # A restored non-timeline mode is an explicit choice: keep it.
         self._mode_locked_by_user = self.mode_combo.currentData() != "timeline"
         if state.get("output"):
             self.output_edit.setText(state["output"])
