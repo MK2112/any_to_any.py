@@ -686,7 +686,19 @@ class EditView(QWidget):
         before = self._undo_pending_before
         self._undo_pending_before = None
         after = self.snapshot()
-        for key in ("mode", "output", "format", "format_original", "resolution"):
+        for key in (
+            "mode",
+            "output",
+            "format",
+            "format_original",
+            "resolution",
+            "framerate",
+            "quality",
+            "workers",
+            "metadata_mode",
+            "tags",
+            "burn_subs",
+        ):
             before[key] = after[key]
         if before != after:
             self._undo_stack.push(
@@ -1779,6 +1791,12 @@ class EditView(QWidget):
                 not in getattr(self.main, "supported_extensions", set())
             ),
             "resolution": self.resolution_combo.currentData(),
+            "framerate": self.framerate_spin.value(),
+            "quality": self.quality_combo.currentData(),
+            "workers": self.workers_spin.value(),
+            "metadata_mode": self.metadata_combo.currentData(),
+            "tags": self.tags_edit.text(),
+            "burn_subs": self.burn_subs_check.isChecked(),
         }
 
     def restore(self, state: dict) -> None:
@@ -1847,6 +1865,23 @@ class EditView(QWidget):
             index = self.resolution_combo.findData(state["resolution"])
             if index >= 0:
                 self.resolution_combo.setCurrentIndex(index)
+        if "framerate" in state:
+            self.framerate_spin.setValue(int(state.get("framerate") or 0))
+        if "quality" in state:
+            quality = state.get("quality")
+            index = 0 if quality is None else self.quality_combo.findData(quality)
+            if index >= 0:
+                self.quality_combo.setCurrentIndex(index)
+        if "workers" in state:
+            self.workers_spin.setValue(int(state.get("workers") or 1))
+        if "metadata_mode" in state:
+            index = self.metadata_combo.findData(state["metadata_mode"])
+            if index >= 0:
+                self.metadata_combo.setCurrentIndex(index)
+        if "tags" in state:
+            self.tags_edit.setText(state.get("tags") or "")
+        if "burn_subs" in state:
+            self.burn_subs_check.setChecked(bool(state["burn_subs"]))
         self._undo_timer.stop()
         self._undo_pending_before = None
         self._last_state = self.snapshot()

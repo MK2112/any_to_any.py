@@ -186,6 +186,8 @@ function submitForm(endpoint) {
         errorMessage.style.display = 'block';
         errorMessage.textContent = `Error: ${error.message}`;
         console.error('Conversion error:', error);
+        const fileInput = document.getElementById('files');
+        if (fileInput) fileInput.value = '';
     })
     .finally(() => {
         submittingJob = false;

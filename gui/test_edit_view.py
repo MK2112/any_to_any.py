@@ -1519,6 +1519,43 @@ def test_undo_redo_restores_timeline(main_window):
     assert len(ev.timeline.clips) == 1
 
 
+def test_save_load_timeline_preserves_export_settings(main_window, tmp_path):
+    from unittest.mock import patch
+
+    from PyQt6.QtWidgets import QFileDialog
+
+    ev = main_window.edit_view
+    ev.timeline.add_media(_media("/a.wav", 5.0), start=0, track=0)
+    ev.framerate_spin.setValue(30)
+    ev.quality_combo.setCurrentIndex(ev.quality_combo.findData("high"))
+    workers = min(3, ev.workers_spin.maximum())
+    ev.workers_spin.setValue(workers)
+    ev.metadata_combo.setCurrentIndex(ev.metadata_combo.findData("strip"))
+    ev.tags_edit.setText("artist:John genre:live")
+    ev.burn_subs_check.setChecked(True)
+    path = tmp_path / "export_settings.anytoany"
+    with (
+        patch.object(QFileDialog, "getSaveFileName", return_value=(str(path), "")),
+        patch.object(main_window, "_persist_settings"),
+    ):
+        ev.save_timeline()
+    assert path.exists()
+    ev.framerate_spin.setValue(0)
+    ev.quality_combo.setCurrentIndex(0)
+    ev.workers_spin.setValue(1)
+    ev.metadata_combo.setCurrentIndex(0)
+    ev.tags_edit.setText("")
+    ev.burn_subs_check.setChecked(False)
+    with patch.object(QFileDialog, "getOpenFileName", return_value=(str(path), "")):
+        ev.load_timeline()
+    assert ev.framerate_spin.value() == 30
+    assert ev.quality_combo.currentData() == "high"
+    assert ev.workers_spin.value() == workers
+    assert ev.metadata_combo.currentData() == "strip"
+    assert ev.tags_edit.text() == "artist:John genre:live"
+    assert ev.burn_subs_check.isChecked() is True
+
+
 def test_save_load_timeline_file(main_window, tmp_path):
     from PyQt6.QtWidgets import QFileDialog
 
