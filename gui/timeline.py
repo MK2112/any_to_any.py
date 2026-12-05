@@ -735,6 +735,8 @@ class TimelineWidget(QWidget):
                 in_point=clip.in_point + offset,
                 out_point=new_out,
                 color=clip.color,
+                volume=clip.volume,
+                muted=clip.muted,
             )
             if self.waveforms:
                 self._wave_worker.request(right)

@@ -161,6 +161,8 @@ def test_timeline_append_at_end_when_playhead_zero(main_window):
 def test_timeline_split_at_playhead(main_window):
     timeline = main_window.edit_view.timeline
     clip = timeline.add_media(_media("/a.wav", 10.0), start=0, track=0)
+    clip.volume = 0.5
+    clip.muted = True
     timeline.playhead = 4.0
     timeline.selected_ids = {clip.clip_id}
     assert timeline.split_selected_at_playhead() == 1
@@ -168,6 +170,8 @@ def test_timeline_split_at_playhead(main_window):
     assert (left.in_point, left.out_point) == (0.0, 4.0)
     assert right.in_point == 4.0 and right.out == 10.0  # None out means "to end"
     assert left.end == right.start == 4.0
+    assert left.volume == right.volume == 0.5
+    assert left.muted and right.muted
 
 
 def test_timeline_split_outside_clip_is_noop(main_window):
