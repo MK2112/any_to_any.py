@@ -111,7 +111,7 @@ def test_webhook_payload_is_signed(api_client, monkeypatch):
 
     class FakeRequests:
         @staticmethod
-        def post(url, data=None, headers=None, timeout=None):
+        def post(url, data=None, headers=None, timeout=None, allow_redirects=None):
             captured.update(url=url, data=data, headers=headers, timeout=timeout)
 
     monkeypatch.setitem(sys.modules, "requests", FakeRequests)
@@ -156,8 +156,9 @@ def test_failed_job_persists_error_for_webhook(api_client, monkeypatch):
 
     class FakeRequests:
         @staticmethod
-        def post(url, data=None, headers=None, timeout=None):
+        def post(url, data=None, headers=None, timeout=None, allow_redirects=None):
             captured.update(url=url, data=data, headers=headers)
+            captured["allow_redirects"] = allow_redirects
 
     monkeypatch.setitem(sys.modules, "requests", FakeRequests)
 
@@ -325,7 +326,7 @@ def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
 
     class FakeRequests:
         @staticmethod
-        def post(url, data=None, headers=None, timeout=None):
+        def post(url, data=None, headers=None, timeout=None, allow_redirects=None):
             captured.update(url=url, data=data, headers=headers, timeout=timeout)
 
     monkeypatch.setitem(sys.modules, "requests", FakeRequests)
@@ -362,7 +363,6 @@ def test_api_cancel_queued_job_reaches_terminal_state(api_client, monkeypatch):
 def test_invalid_webhook_releases_slot_and_storage(api_client, monkeypatch):
     client, tmp_path = api_client
     monkeypatch.setattr(w, "_job_slots", threading.BoundedSemaphore(1))
-
     response = client.post(
         "/api/jobs",
         headers={"X-API-Key": "test-key"},
@@ -375,7 +375,6 @@ def test_invalid_webhook_releases_slot_and_storage(api_client, monkeypatch):
     )
     assert response.status_code == 400
     assert response.get_json()["error"] == "webhook_url must be an http(s) URL"
-
     assert w._job_slots.acquire(blocking=False), "conversion slot was leaked"
     w._job_slots.release()
     with w._job_lock:
@@ -383,6 +382,80 @@ def test_invalid_webhook_releases_slot_and_storage(api_client, monkeypatch):
         assert w._job_owners == {}
     assert list((tmp_path / "uploads").iterdir()) == []
     assert list((tmp_path / "converted").iterdir()) == []
+
+
+def test_api_webhook_rejects_loopback_and_private_hosts(api_client, monkeypatch):
+    client, tmp_path = api_client
+    monkeypatch.setattr(w, "_job_slots", threading.BoundedSemaphore(1))
+    blocked = (
+        "http://127.0.0.1/hook",
+        "http://localhost/hook",
+        "http://[::1]/hook",
+        "http://169.254.169.254/latest/meta-data/",
+    )
+    for url in blocked:
+        response = client.post(
+            "/api/jobs",
+            headers={"X-API-Key": "test-key"},
+            data={
+                "files": [(io.BytesIO(b"pngdata"), "photo.png")],
+                "conversionType": "jpeg",
+                "webhook_url": url,
+            },
+            content_type="multipart/form-data",
+        )
+        assert response.status_code == 400, url
+        assert (
+            response.get_json()["error"]
+            == "webhook_url must be a public http(s) URL"
+        ), url
+    assert w._job_slots.acquire(blocking=False), "conversion slot was leaked"
+    w._job_slots.release()
+    with w._job_lock:
+        assert w._job_records == {}
+    assert list((tmp_path / "uploads").iterdir()) == []
+    assert list((tmp_path / "converted").iterdir()) == []
+
+
+def test_webhook_does_not_follow_redirects(api_client, monkeypatch):
+    _, _ = api_client
+    job_id = "f" * 32
+    with w._job_lock:
+        w._job_records[job_id] = {
+            "webhook_url": "https://example.com/hook",
+            "status": "done",
+            "error": None,
+        }
+    captured = {}
+    class FakeRequests:
+        @staticmethod
+        def post(url, data=None, headers=None, timeout=None, allow_redirects=None):
+            captured.update(allow_redirects=allow_redirects)
+    monkeypatch.setitem(sys.modules, "requests", FakeRequests)
+    w._send_webhook(job_id)
+    assert captured["allow_redirects"] is False
+
+
+def test_api_download_failed_job_without_output_is_an_error(api_client, monkeypatch):
+    client, _ = api_client
+    monkeypatch.setattr(w, "send_to_backend", lambda *args, **kwargs: None)
+    headers = {"X-API-Key": "test-key"}
+    response = client.post(
+        "/api/jobs",
+        headers=headers,
+        data={
+            "files": [(io.BytesIO(b"pngdata"), "photo.png")],
+            "conversionType": "jpeg",
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 202, response.get_data(as_text=True)
+    data = response.get_json()
+    with w._job_lock:
+        w._job_records[data["job_id"]]["status"] = "error"
+    failed = client.get(data["download_url"])
+    assert failed.status_code == 404
+    assert failed.get_json()["error"] == "No converted files found in output directory"
 
 
 def test_api_secret_is_bytes(api_client):

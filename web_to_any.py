@@ -5,14 +5,17 @@ import time
 import json
 import hmac
 import shutil
+import socket
 import hashlib
 import logging
 import secrets
 import zipfile
 import tempfile
+import ipaddress
 import threading
 import contextlib
 import subprocess
+from urllib.parse import urlparse
 import utils.language_support as lang
 
 from utils.version import VERSION
@@ -1061,6 +1064,36 @@ def _verify_download_token(job_id: str, token: str) -> bool:
     return _safe_compare_digest(signature, expected)
 
 
+def _webhook_url_is_safe(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+        host = parsed.hostname
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return False
+    if parsed.scheme not in ("http", "https") or not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    for info in infos:
+        try:
+            address = ipaddress.ip_address(info[4][0])
+        except ValueError:
+            return False
+        if (
+            address.is_private
+            or address.is_loopback
+            or address.is_link_local
+            or address.is_multicast
+            or address.is_reserved
+            or address.is_unspecified
+        ):
+            return False
+    return True
+
+
 def _send_webhook(job_id: str) -> None:
     with _job_lock:
         record = _job_records.get(job_id)
@@ -1090,6 +1123,7 @@ def _send_webhook(job_id: str) -> None:
                 "X-Any2Any-Signature": f"sha256={signature}",
             },
             timeout=10,
+            allow_redirects=False,
         )
     except Exception as exc:
         app.logger.warning("Webhook for job %s failed: %s", job_id, exc)
@@ -1122,8 +1156,11 @@ def api_create_job():
     try:
         fmt, up_dir, cv_dir, job_id, resolution, metadata_mode = process_params()
         webhook_url = (request.form.get("webhook_url") or "").strip() or None
-        if webhook_url and not webhook_url.startswith(("http://", "https://")):
-            abort(400, "webhook_url must be an http(s) URL")
+        if webhook_url:
+            if not webhook_url.startswith(("http://", "https://")):
+                abort(400, "webhook_url must be an http(s) URL")
+            if not _webhook_url_is_safe(webhook_url):
+                abort(400, "webhook_url must be a public http(s) URL")
         with _job_lock:
             record = _job_records[job_id]
             record["webhook_url"] = webhook_url
@@ -1244,6 +1281,14 @@ def api_download_job(job_id):
     base_path = record["converted_dir"]
     if not os.path.exists(base_path):
         return jsonify({"error": "Output not found"}), 404
+    if os.path.isdir(base_path):
+        has_content = False
+        for _, dirs, files in os.walk(base_path):
+            if files or dirs:
+                has_content = True
+                break
+        if not has_content:
+            return jsonify({"error": "No converted files found in output directory"}), 404
     try:
         return push_zip(
             base_path, include_metadata=record.get("metadata_mode") == "preserve"
