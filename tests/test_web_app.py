@@ -46,9 +46,7 @@ def test_job_storage_lives_inside_configured_destinations(client, tmp_storage):
     assert re.fullmatch(r"[0-9a-f]{32}", job_id)
 
 
-def test_cleanup_removes_abandoned_job_dirs_inside_destinations(
-    client, tmp_storage
-):
+def test_cleanup_removes_abandoned_job_dirs_inside_destinations(client, tmp_storage):
     base = w.app.config["UPLOADED_FILES_DEST"]
     stale_id = "b" * 32
     stale = os.path.join(base, stale_id)
@@ -266,17 +264,30 @@ def test_job_is_not_accessible_from_another_session(client, tmp_storage):
 
 
 @pytest.mark.parametrize("endpoint", ["/convert", "/merge", "/concat"])
-@pytest.mark.parametrize("names", [("a b.png", "a_b.png"), ("same.png", "same.png"),
-                                   ("dir1/same.png", "dir1_same.png"),
-                                   ("Photo.png", "photo.png")])
-def test_colliding_upload_names_rejected_before_storage(client, tmp_storage, endpoint, names):
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("a b.png", "a_b.png"),
+        ("same.png", "same.png"),
+        ("dir1/same.png", "dir1_same.png"),
+        ("Photo.png", "photo.png"),
+    ],
+)
+def test_colliding_upload_names_rejected_before_storage(
+    client, tmp_storage, endpoint, names
+):
     tok = _csrf_for(client)
     with mock.patch.object(w, "send_to_backend") as backend:
         response = client.post(
             endpoint,
-            data={"files": [(io.BytesIO(b"first"), names[0]),
-                            (io.BytesIO(b"second"), names[1])],
-                  "conversionType": "jpeg", "csrf_token": tok},
+            data={
+                "files": [
+                    (io.BytesIO(b"first"), names[0]),
+                    (io.BytesIO(b"second"), names[1]),
+                ],
+                "conversionType": "jpeg",
+                "csrf_token": tok,
+            },
             content_type="multipart/form-data",
         )
     assert response.status_code == 400
@@ -329,14 +340,18 @@ def test_upload_filename_never_escapes_job_dir(client, tmp_storage, filename):
     entries = os.listdir(up_dir)
     assert len(entries) == 1
     # The saved file is a direct child of the job dir, not some path outside it
-    assert os.path.dirname(os.path.abspath(os.path.join(up_dir, entries[0]))) == os.path.abspath(up_dir)
+    assert os.path.dirname(
+        os.path.abspath(os.path.join(up_dir, entries[0]))
+    ) == os.path.abspath(up_dir)
     with open(os.path.join(up_dir, entries[0]), "rb") as saved:
         assert saved.read() == b"payload"
     assert not os.path.exists(os.path.join(str(tmp_storage), "escaped.txt"))
 
 
 @pytest.mark.parametrize("endpoint", ["/merge", "/concat"])
-def test_merge_concat_accept_original_format_without_resolution(client, tmp_storage, endpoint):
+def test_merge_concat_accept_original_format_without_resolution(
+    client, tmp_storage, endpoint
+):
     tok = _csrf_for(client)
     with mock.patch.object(w, "send_to_backend") as backend:
         response = client.post(
@@ -379,9 +394,14 @@ def test_merge_preserves_distinct_matching_basenames(client, tmp_storage):
     with mock.patch.object(w, "send_to_backend") as backend:
         response = client.post(
             "/merge",
-            data={"files": [(io.BytesIO(b"video"), "clip.mp4"),
-                            (io.BytesIO(b"audio"), "clip.mp3")],
-                  "conversionType": "mp4", "csrf_token": tok},
+            data={
+                "files": [
+                    (io.BytesIO(b"video"), "clip.mp4"),
+                    (io.BytesIO(b"audio"), "clip.mp3"),
+                ],
+                "conversionType": "mp4",
+                "csrf_token": tok,
+            },
             content_type="multipart/form-data",
         )
         _wait_for_call(backend)
@@ -698,13 +718,21 @@ def test_cancel_queued_job_auth_csrf_cleanup_and_slot(client, tmp_storage, monke
     other = w.app.test_client()
     other_token = _csrf_for(other)
     assert client.post(f"/cancel/{job_id}").status_code == 403
-    assert other.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": other_token}).status_code == 404
+    assert (
+        other.post(
+            f"/cancel/{job_id}", headers={"X-CSRF-Token": other_token}
+        ).status_code
+        == 404
+    )
     assert not future.cancelled()
     result = client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token})
     assert result.status_code == 200
     assert future.cancelled()
     assert client.get(f"/progress/{job_id}").get_json()["status"] == "cancelled"
-    assert client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code == 200
+    assert (
+        client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code
+        == 200
+    )
     assert slots.release.call_count == 1
     assert (tmp_storage / "uploads" / job_id).is_dir()
     assert client.get(f"/download/{job_id}").status_code == 409
@@ -719,23 +747,32 @@ def test_cancel_running_job_waits_for_worker(client, tmp_storage, monkeypatch):
     release = threading.Event()
     finished = threading.Event()
     original = w.create_controller
+
     def make_controller(*args, **kwargs):
         controller = original(*args, **kwargs)
         if kwargs.get("job_id"):
+
             def run(**kwargs):
                 started.set()
                 assert release.wait(5)
                 controller.file_handler.check_cancelled()
                 finished.set()
+
             controller.run = run
         return controller
+
     monkeypatch.setattr(w, "create_controller", make_controller)
     token = _csrf_for(client)
     response = _convert_post(client, token)
     job_id = response.get_json()["job_id"]
     try:
         assert started.wait(5)
-        assert client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code == 202
+        assert (
+            client.post(
+                f"/cancel/{job_id}", headers={"X-CSRF-Token": token}
+            ).status_code
+            == 202
+        )
         assert client.get(f"/progress/{job_id}").get_json()["status"] == "cancelling"
         assert (tmp_storage / "uploads" / job_id / "photo.png").exists()
         release.set()
@@ -757,6 +794,7 @@ def test_cancel_web_job_terminates_its_ffmpeg(client, tmp_storage, monkeypatch):
         os.symlink(sys.executable, ffmpeg)
     except OSError:
         import shutil
+
         shutil.copy2(sys.executable, ffmpeg)
     started = threading.Event()
     processes = []
@@ -765,11 +803,15 @@ def test_cancel_web_job_terminates_its_ffmpeg(client, tmp_storage, monkeypatch):
     def make_controller(*args, **kwargs):
         controller = original(*args, **kwargs)
         if kwargs.get("job_id"):
+
             def run(**kwargs):
-                process = subprocess.Popen([str(ffmpeg), "-c", "import time; time.sleep(30)"])
+                process = subprocess.Popen(
+                    [str(ffmpeg), "-c", "import time; time.sleep(30)"]
+                )
                 processes.append(process)
                 started.set()
                 process.wait(timeout=10)
+
             controller.run = run
         return controller
 
@@ -778,9 +820,17 @@ def test_cancel_web_job_terminates_its_ffmpeg(client, tmp_storage, monkeypatch):
     job_id = _convert_post(client, token).get_json()["job_id"]
     try:
         assert started.wait(5)
-        assert client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code == 202
+        assert (
+            client.post(
+                f"/cancel/{job_id}", headers={"X-CSRF-Token": token}
+            ).status_code
+            == 202
+        )
         deadline = time.time() + 5
-        while time.time() < deadline and client.get(f"/progress/{job_id}").get_json()["status"] != "cancelled":
+        while (
+            time.time() < deadline
+            and client.get(f"/progress/{job_id}").get_json()["status"] != "cancelled"
+        ):
             time.sleep(0.02)
         assert processes[0].poll() is not None
         assert client.get(f"/progress/{job_id}").get_json()["status"] == "cancelled"
@@ -795,7 +845,10 @@ def test_cancel_completed_job_returns_conflict(client, tmp_storage):
     with mock.patch.object(w, "send_to_backend"):
         job_id = _convert_post(client, token).get_json()["job_id"]
     w._set_job_status(job_id, "done", time.time())
-    assert client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code == 409
+    assert (
+        client.post(f"/cancel/{job_id}", headers={"X-CSRF-Token": token}).status_code
+        == 409
+    )
     assert client.get(f"/progress/{job_id}").get_json()["status"] == "done"
 
 
@@ -809,7 +862,7 @@ def test_open_browser_quietly_discards_browser_output(monkeypatch):
         return mock.Mock()
 
     monkeypatch.setattr(w.subprocess, "Popen", fake_popen)
-    w._open_browser_quietly("http://127.0.0.1:5000")
+    w._open_browser("http://127.0.0.1:5000")
 
     assert captured["cmd"][-1] == "http://127.0.0.1:5000"
     assert captured["cmd"][1] == "-c"

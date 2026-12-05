@@ -15,9 +15,9 @@ import ipaddress
 import threading
 import contextlib
 import subprocess
-from urllib.parse import urlparse
 import utils.language_support as lang
 
+from urllib.parse import urlparse
 from utils.version import VERSION
 from utils.category import Category
 from core.controller import Controller
@@ -31,21 +31,21 @@ from core.utils.resolution import available_resolutions, normalize_resolution
 from core.utils.file_handler import ConversionCancelled, FFmpegProcessTracker
 from flask import Flask, render_template, request, send_file, jsonify, abort, session, g
 
-# Web server providing a web interface
-# Extension to the CLI-based any_to_any.py
+
 _BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
 app = Flask(__name__, template_folder=os.path.join(_BASE_DIR, "templates"))
 app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1)
 
 app.config.update(
     MAX_CONTENT_LENGTH=5 * 1024**3,  # 5 GiB max request size
-    MAX_UPLOAD_FILE_SIZE=5 * 1024**3,
-    MAX_UPLOAD_FILES=20,
-    WEB_MAX_WORKERS=2,
-    WEB_MAX_QUEUED_JOBS=8,
-    JOB_RETENTION_SECONDS=15 * 60,
-    JOB_CLEANUP_INTERVAL=60,
+    MAX_UPLOAD_FILE_SIZE=5 * 1024**3,  # 5 GiB max per uploaded file
+    MAX_UPLOAD_FILES=20,  # Max #files/request
+    WEB_MAX_WORKERS=2,  # Max concurrent conversion jobs
+    WEB_MAX_QUEUED_JOBS=8,  # Max queued jobs waiting for a worker
+    JOB_RETENTION_SECONDS=15 * 60,  # 15 minutes retention for completed jobs
+    JOB_CLEANUP_INTERVAL=60,  # 60 seconds between cleanup runs
 )
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -56,18 +56,18 @@ app.config["API_KEYS"] = {
     ).split(",")
     if key.strip()
 }
+
+_API_DOWNLOAD_TTL = 15 * 60
+_CSRF_SESSION_KEY = "csrf_token"
+_CSRF_ISSUED_AT_KEY = "csrf_token_issued_at"
+_CSRF_TTL_SECONDS = 24 * 3600
+
 _api_secret = os.environ.get("Any2Any_API_SECRET") or app.secret_key
 if isinstance(_api_secret, str):
     _api_secret = _api_secret.encode("utf-8")
 app.config["API_SECRET"] = _api_secret
-_API_DOWNLOAD_TTL = 15 * 60
 
-_CSRF_SESSION_KEY = "csrf_token"
-_CSRF_ISSUED_AT_KEY = "csrf_token_issued_at"
-_csrf_ttl_seconds = 24 * 3600  # idle age after which a token is re-issued
-
-_job_owners, _job_records = {}, {}
-_job_lock = threading.Lock()
+_job_owners, _job_records, _job_lock = {}, {}, threading.Lock()
 _JOB_ID_BYTES, _JOB_ID_RE = 16, re.compile(r"^[a-f0-9]{32}$")
 _job_executor = ThreadPoolExecutor(
     max_workers=app.config["WEB_MAX_WORKERS"], thread_name_prefix="conversion"
@@ -76,9 +76,11 @@ _job_slots = threading.BoundedSemaphore(
     app.config["WEB_MAX_WORKERS"] + app.config["WEB_MAX_QUEUED_JOBS"]
 )
 
+_max_ips = 10000  # as in IP addresses
+_rate_limit, _rate_lock = {}, threading.Lock()  # set of timestamps per IP address
+
 
 def _job_owner_id() -> str:
-    # Unique owner id per session
     owner_id = session.get("job_owner_id")
     if owner_id is None:
         owner_id = secrets.token_urlsafe(32)
@@ -87,7 +89,6 @@ def _job_owner_id() -> str:
 
 
 def _create_job_storage() -> tuple[str, str, str]:
-    # Reserve both directories with exclusive creation before accepting files
     for _ in range(10):
         job_id = secrets.token_hex(_JOB_ID_BYTES)
         up_dir = os.path.join(app.config["UPLOADED_FILES_DEST"], job_id)
@@ -119,11 +120,10 @@ def _create_job_storage() -> tuple[str, str, str]:
                 "cleanup_lock": threading.Lock(),
             }
         return job_id, up_dir, cv_dir
-
     raise RuntimeError("Could not allocate unique job storage")
 
 
-def _job_is_authorized(job_id: str) -> bool:
+def _job_authorized(job_id: str) -> bool:
     if not _JOB_ID_RE.fullmatch(job_id):
         return False
     owner_id = session.get("job_owner_id")
@@ -175,8 +175,7 @@ def _cleanup_job_storage(job_id: str, record: dict = None) -> None:
         _remove_job_record(job_id, record)
 
 
-def _require_csrf(data: dict = None) -> None:
-    # Validate CSRF token from a POST request
+def _require_csrf_token(data: dict = None) -> None:
     csrf_token = data.get("csrf_token") if isinstance(data, dict) else None
     if not csrf_token:
         csrf_token = request.form.get("csrf_token") or request.headers.get(
@@ -186,42 +185,38 @@ def _require_csrf(data: dict = None) -> None:
         abort(403, "Invalid CSRF token")
 
 
-def get_csrf_token():
+def get_csrf_token() -> str:
     token = session.get(_CSRF_SESSION_KEY)
     issued_at = session.get(_CSRF_ISSUED_AT_KEY)
-    if isinstance(token, str) and token and isinstance(issued_at, (int, float)):
-        if time.time() - issued_at < _csrf_ttl_seconds:
-            return token
-    return rotate_csrf_token()
+    if (isinstance(token, str) and token and isinstance(issued_at, (int, float))) and (
+        time.time() - issued_at < _CSRF_TTL_SECONDS
+    ):
+        return token
+    session[_CSRF_SESSION_KEY], session[_CSRF_ISSUED_AT_KEY] = (
+        secrets.token_hex(32),
+        time.time(),
+    )
+    return session[_CSRF_SESSION_KEY]
 
 
 def _safe_compare_digest(a: str, b: str) -> bool:
-    # compare_digest() rejects non-ASCII str operands; encode so attacker-
-    # controlled tokens simply fail to match instead of raising HTTP 500.
     return secrets.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
 
 
-def validate_csrf_token(token):
-    expected = session.get(_CSRF_SESSION_KEY)
-    issued_at = session.get(_CSRF_ISSUED_AT_KEY)
-    if not isinstance(expected, str) or not expected:
-        return False
-    if not isinstance(token, str):
-        return False
-    if not isinstance(issued_at, (int, float)):
-        return False
-    if time.time() - issued_at >= _csrf_ttl_seconds:
+def validate_csrf_token(token: str) -> bool:
+    expected, issued_at = (
+        session.get(_CSRF_SESSION_KEY),
+        session.get(_CSRF_ISSUED_AT_KEY),
+    )
+    if (
+        not isinstance(expected, str)
+        or not expected
+        or not isinstance(token, str)
+        or not isinstance(issued_at, (int, float))
+        or (time.time() - issued_at >= _CSRF_TTL_SECONDS)
+    ):
         return False
     return _safe_compare_digest(expected, token)
-
-
-def rotate_csrf_token():
-    # Tokens stay valid for their whole lifetime so parallel tabs and in-flight
-    # requests keep working; only expiry issues a new token
-    token = secrets.token_hex(32)
-    session[_CSRF_SESSION_KEY] = token
-    session[_CSRF_ISSUED_AT_KEY] = time.time()
-    return token
 
 
 @app.context_processor
@@ -231,8 +226,6 @@ def inject_csrf_token():
 
 @app.before_request
 def reserve_conversion_slot():
-    # Reserve capacity before request.form/request.files causes Flask to parse
-    # and spool a multipart upload to disk.
     if request.method == "POST" and request.path in {"/convert", "/merge", "/concat"}:
         if not _job_slots.acquire(blocking=False):
             abort(429, "Conversion queue is full")
@@ -246,7 +239,6 @@ def release_untransferred_conversion_slot(exception=None):
         g.conversion_slot_acquired = False
 
 
-# Security headers
 @app.after_request
 def headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -257,7 +249,6 @@ def headers(response):
     return response
 
 
-# Disable Flask's default access logging
 log = logging.getLogger("werkzeug")
 log.setLevel(logging.ERROR)
 app.logger.setLevel(logging.ERROR)
@@ -275,15 +266,7 @@ def _apply_session_cookie_security():
     app.config["SESSION_COOKIE_SECURE"] = request.is_secure
 
 
-# Rate limiting
-_rate_limit = {}
-_max_ips = 10000
-_rate_lock = threading.Lock()
-
-
-def _rate_check(max_req: int = 30, window: int = 3600):
-    # Rate limit as max_req per window seconds per IP.
-    # max_req reqs ALLOWED per window and request max_req+1 gets 429
+def _rate_check(max_req: int = 30, window: int = 3600) -> callable:
     def decorator(f):
         @wraps(f)
         def wrapper(*args, **kwargs):
@@ -307,11 +290,6 @@ def _rate_check(max_req: int = 30, window: int = 3600):
     return decorator
 
 
-# Initialize a default controller for the app
-controller = None
-
-
-# This function creates a new controller instance with the given job_id
 def create_controller(
     job_id: str = None, shared_progress_dict: dict = None
 ) -> Controller:
@@ -329,10 +307,7 @@ def _browser_url() -> str:
     return f"{scheme}://{host}:{port}"
 
 
-# Create default controller for the app
 controller = create_controller()
-
-# Shared progress dictionary for job tracking
 shared_progress_dict = {}
 progress_lock = threading.Lock()
 _last_progress_cache = {}
@@ -344,10 +319,12 @@ def _cleanup_expired_jobs() -> None:
     with _job_lock:
         records = list(_job_records.items())
 
-    # Dir scan also removes abandoned storage left by process restart
     for job_id, record in records:
         completed_at = record.get("completed_at", record.get("updated_at", 0))
-        if record.get("status") in {"done", "error", "cancelled"} and now - completed_at >= retentn:
+        if (
+            record.get("status") in {"done", "error", "cancelled"}
+            and now - completed_at >= retentn
+        ):
             _cleanup_job_storage(job_id, record)
 
     prefixes = (
@@ -399,7 +376,6 @@ configure_uploads(app, files)
 threading.Thread(target=_job_cleanup_loop, name="job-cleanup", daemon=True).start()
 
 with app.app_context():
-    # Helps allocate memory early
     _ = controller.supported_formats
 
 
@@ -420,7 +396,6 @@ def _zip_without_metadata(
 
 
 def push_zip(source_path: str, include_metadata: bool = False):
-    # Create .zip file from source path, serve it for download
     temp_fd, temp_path = tempfile.mkstemp(suffix=".zip")
     os.close(temp_fd)
 
@@ -433,13 +408,13 @@ def push_zip(source_path: str, include_metadata: bool = False):
             # Set the download name based on the directory name
             download_name = f"any_to_any_-_{dir_name}.zip"
         else:
-            # If source is a file, zip just that file
+            # If source is a single file, zip just that file
             file_name = os.path.basename(source_path)
             with zipfile.ZipFile(temp_path, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.write(source_path, file_name)
             download_name = f"any_to_any_-_{file_name}.zip"
 
-        # Send the file
+        # Send it
         response = send_file(
             temp_path,
             as_attachment=True,
@@ -447,7 +422,7 @@ def push_zip(source_path: str, include_metadata: bool = False):
             mimetype="application/zip",
         )
 
-        # Clean up temp file after sending
+        # Clean up temp file
         try:
             response.call_on_close(
                 lambda: os.unlink(temp_path) if os.path.exists(temp_path) else None
@@ -459,7 +434,7 @@ def push_zip(source_path: str, include_metadata: bool = False):
 
         return response
     except Exception as e:
-        # Clean up temp file if it exists
+        # Clean up temp file if exists
         if os.path.exists(temp_path):
             os.unlink(temp_path)
         app.logger.error(f"Error in push_zip: {str(e)}")
@@ -522,7 +497,6 @@ def process_params(merge: bool = False, concat: bool = False) -> tuple:
     resolution = request.form.get("resolution") or None
     metadata_mode = request.form.get("metadataMode", "none")
 
-    # 'original' means "keep the source format", used for resize-only jobs
     if fmt == "original":
         fmt = None
     elif not fmt or fmt not in controller.supported_formats:
@@ -537,7 +511,6 @@ def process_params(merge: bool = False, concat: bool = False) -> tuple:
         if not uploaded_file or not uploaded_file.filename:
             continue
         safe_name = _sanitize_upload_filename(uploaded_file.filename)
-        # Reject rather than rename, merge pairs inputs by filename
         collision_key = safe_name.rstrip(". ").casefold()
         if collision_key in safe_names:
             abort(400, "Upload filenames collide after sanitization")
@@ -619,7 +592,7 @@ def _static_index_data():
 
 @app.route("/")
 def index():
-    # Retrieve language from session (from browser), default to 'en_US'
+    # Retrieve language from browser session, fallback 'en_US'
     lang_code = session.get("language", "en_US")
     if lang_code not in lang.LANGUAGE_CODES:
         lang_code = "en_US"
@@ -650,7 +623,7 @@ def index():
 
 
 def _conversion_error_message(exc: BaseException) -> str:
-    # When end_with_msg() was called, report the job as failed so clients stop polling
+    # If end_with_msg() was called, report job as failed
     if isinstance(exc, SystemExit):
         if isinstance(exc.code, str) and exc.code.strip():
             return exc.code.strip()
@@ -676,7 +649,6 @@ def send_to_backend(
 ):
     job_id = getattr(controller_instance.prog_logger, "job_id", None)
     shared_dict = getattr(controller_instance.prog_logger, "shared_progress_dict", None)
-
     record = _get_job_record(job_id) if job_id else None
     cancel_event = record["cancel_event"] if record else None
     if cancel_event is not None:
@@ -765,11 +737,19 @@ def send_to_backend(
             with progress_lock:
                 progress = shared_dict.get(job_id)
                 if progress is not None:
-                    progress.update(status=status, error=error_message,
-                                    completed_at=completed_at, last_updated=completed_at)
+                    progress.update(
+                        status=status,
+                        error=error_message,
+                        completed_at=completed_at,
+                        last_updated=completed_at,
+                    )
                     if status == "done":
-                        progress.update(progress=total_files * 100, total=total_files * 100,
-                                        completed_files=total_files, progress_percent=100)
+                        progress.update(
+                            progress=total_files * 100,
+                            total=total_files * 100,
+                            completed_files=total_files,
+                            progress_percent=100,
+                        )
     if error and not cancelled:
         raise error
 
@@ -777,7 +757,7 @@ def send_to_backend(
 def create_conversion_endpoint(merge: bool = False, concat: bool = False):
     @_rate_check(max_req=30, window=3600)
     def endpoint():
-        _require_csrf()
+        _require_csrf_token()
 
         job_id = None
         slot_transferred = False
@@ -788,9 +768,8 @@ def create_conversion_endpoint(merge: bool = False, concat: bool = False):
             job_controller = create_controller(
                 job_id=job_id, shared_progress_dict=shared_progress_dict
             )
-            # Merge/concat never apply a resolution; only conversions do
-            if merge or concat:
-                resolution = None
+
+            resolution = None if (merge or concat) else resolution
 
             future = _job_executor.submit(
                 send_to_backend,
@@ -855,10 +834,10 @@ app.add_url_rule(
 
 @app.route("/cancel/<job_id>", methods=["POST"])
 def cancel_job(job_id: str):
-    _require_csrf()
+    _require_csrf_token()
     if not _JOB_ID_RE.fullmatch(job_id):
         abort(400, "Invalid job ID")
-    if not _job_is_authorized(job_id):
+    if not _job_authorized(job_id):
         abort(404, "Job not found")
     with _job_lock:
         record = _job_records.get(job_id)
@@ -872,7 +851,7 @@ def cancel_job(job_id: str):
         record["status"] = "cancelling"
         future = record.get("future")
     if future is not None:
-        future.cancel()  # A queued job can release its slot immediately.
+        future.cancel()
     with _job_lock:
         status = record["status"]
     return jsonify({"status": status}), 202 if status == "cancelling" else 200
@@ -882,7 +861,7 @@ def cancel_job(job_id: str):
 def get_progress(job_id: str):
     if not _JOB_ID_RE.fullmatch(job_id):
         return jsonify({"error": "Invalid job ID"}), 400
-    if not _job_is_authorized(job_id):
+    if not _job_authorized(job_id):
         abort(404, "Job not found")
 
     with _job_lock:
@@ -902,8 +881,6 @@ def get_progress(job_id: str):
             },
         )
 
-        # ProgLogger can announce done before Controller.run has returned.
-        # The job record is authoritative for the worker lifecycle.
         prog = dict(prog)
         prog["status"] = "waiting" if job_status == "queued" else job_status
         total_n_files = prog.get("total_files", 1)
@@ -961,7 +938,7 @@ def get_progress(job_id: str):
 def download_zip(job_id: str):
     if not _JOB_ID_RE.fullmatch(job_id):
         abort(400)
-    if not _job_is_authorized(job_id):
+    if not _job_authorized(job_id):
         abort(404, "Job not found")
 
     record = _get_job_record(job_id)
@@ -972,7 +949,6 @@ def download_zip(job_id: str):
     if not os.path.exists(base_path):
         abort(404, "Output not found")
 
-    # If it's a directory, check if it has any content
     if os.path.isdir(base_path):
         has_content = False
         for _, dirs, files in os.walk(base_path):
@@ -983,7 +959,6 @@ def download_zip(job_id: str):
         if not has_content:
             abort(404, "No converted files found in output directory")
 
-    # If it's a single file
     try:
         response = push_zip(
             base_path,
@@ -1002,10 +977,8 @@ def download_zip(job_id: str):
 
 @app.route("/language", methods=["POST"])
 def set_language():
-    # Web interface language is set via the browser, *not* via sys language
-    # This POST helps retrieve client's language info
     data = request.get_json(silent=True) or {}
-    _require_csrf(data)
+    _require_csrf_token(data)
     lang_code = data.get("language")
     if not lang_code:
         return {"success": False}, 400
@@ -1267,7 +1240,6 @@ def api_cancel_job(job_id):
 
 @app.route("/api/jobs/<job_id>/download", methods=["GET"])
 def api_download_job(job_id):
-    # The signed link is the credential here: no session or API key needed.
     if not _JOB_ID_RE.fullmatch(job_id) or not _verify_download_token(
         job_id, request.args.get("token", "")
     ):
@@ -1288,7 +1260,9 @@ def api_download_job(job_id):
                 has_content = True
                 break
         if not has_content:
-            return jsonify({"error": "No converted files found in output directory"}), 404
+            return jsonify(
+                {"error": "No converted files found in output directory"}
+            ), 404
     try:
         return push_zip(
             base_path, include_metadata=record.get("metadata_mode") == "preserve"
@@ -1375,8 +1349,7 @@ def api_docs():
     )
 
 
-def _open_browser_quietly(url: str) -> None:
-    # Launch default browser (I don't care about their output)
+def _open_browser(url: str) -> None:
     subprocess.Popen(
         [
             sys.executable,
@@ -1385,12 +1358,12 @@ def _open_browser_quietly(url: str) -> None:
             url,
         ],
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,  # Don't care for browser output
         stderr=subprocess.DEVNULL,
         start_new_session=True,
     )
 
 
 if __name__ == "__main__":
-    _open_browser_quietly(controller.web_host)
+    _open_browser(controller.web_host)
     app.run(debug=False, host=host, port=port)

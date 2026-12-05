@@ -181,7 +181,6 @@ if __name__ == "__main__":
     args = vars(parser.parse_args())
 
     if args["language"] in lang.LANGUAGE_CODES:
-        # Reinitialize controller with new language
         controller = Controller(locale=lang.LANGUAGE_CODES[args["language"]])
 
     if args["formats"]:
@@ -189,9 +188,7 @@ if __name__ == "__main__":
         sys.exit(0)
 
     if args["split"] and (args["merge"] or args["concat"]):
-        parser.error(
-            f"{lang.get_translation('split_merge_error', controller.locale)}"
-        )
+        parser.error(f"{lang.get_translation('split_merge_error', controller.locale)}")
 
     if args["split"]:
         split_formats = {
@@ -200,14 +197,10 @@ if __name__ == "__main__":
             if fmt.strip()
         }
         if split_formats - {"pdf"}:
-            parser.error(
-                "--split only produces PDF output; use '-f pdf' or omit '-f'"
-            )
+            parser.error("--split only produces PDF output; use '-f pdf' or omit '-f'")
 
     if args["merge"] and args["concat"]:
-        parser.error(
-            f"{lang.get_translation('merge_concat_error', controller.locale)}"
-        )
+        parser.error(f"{lang.get_translation('merge_concat_error', controller.locale)}")
 
     if args["trim"] and args["split_at"]:
         parser.error("--trim and --split-at are mutually exclusive")
@@ -226,12 +219,12 @@ if __name__ == "__main__":
 
     _cpu_count = os.cpu_count() or 1
     _max_workers = max(1, _cpu_count - 1)
-    if args["workers"] < 1 or args["workers"] > _max_workers:
+
+    if (args["workers"] < 1) or (args["workers"] > _max_workers):
         parser.error(
-            f"--workers must be between 1 and {_max_workers} "
-            f"(got {args['workers']})"
+            f"--workers must be between 1 and {_max_workers} (got {args['workers']})"
         )
-    
+
     if args["web"]:
         web_script = os.path.join(
             os.path.dirname(os.path.abspath(__file__)), "web_to_any.py"
@@ -241,8 +234,6 @@ if __name__ == "__main__":
         formats = []
         if args["format"]:
             formats = [fmt.strip() for fmt in args["format"].split(",") if fmt.strip()]
-        
-        # Run main function with parsed arguments
         controller.run(
             input_path_args=args["input"],
             format=formats,
