@@ -15,7 +15,7 @@
 3. **Install Dependencies**:
    - Open a terminal from inside the repository and run: `pip install -r requirements.txt`
 4. **Running the Script**:
-   Use Any_to_Any.py in three different ways (click for details):
+   Use `any_to_any.py` in three different ways (click for details):
    - [*Command Line Interface*](#command-line-interface)
    - [*Web Interface*](#web-interface)
    - [*Graphical User Interface (GUI)*](#graphical-user-interface-gui)
@@ -197,10 +197,10 @@ python any_to_any.py -i /path/to/mp4-folder -o /path/to/save/folder -c -d
 ### Dropzone Mode
 
 You can turn a folder into a "dropzone".<br>
-Files will be converted when they are added to that folder and the result will be saved in the output directory.<br>
-The dropped, original file will be deleted after conversion.
+Files will be converted when they are moved to that folder. The result will be saved in a specified output directory.<br>
+The dropped, original file will be deleted from the "dropzone" after conversion is complete.
 
-To set up a dropzone, specify:
+To set up a dropzone, specify the following:
 - The input directory with `-i`/`--input`, 
 - The output directory with `-o`/`--output`,
 - The desired format to convert to with `-f`/`--format`,
