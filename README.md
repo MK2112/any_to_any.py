@@ -8,7 +8,7 @@
 ## Setup
 
 1. **Clone/Download**:
-   - [Download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny` (skips all following setup steps)
+   - [Download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny`.<br>Ensure your system fullfills the [runtime requirements](#runtime-requirements-for-binaries). (this skips all following setup steps)
    - Alternatively, clone this repository via `git clone https://github.com/MK2112/any_to_any.py.git`
 2. **Python Version**:
    - Ensure you have Python `3.10.x` or higher installed
@@ -24,29 +24,23 @@
 
 <p align="center">
    <img src="./img/Any-to-Any-GUI.svg" width="925" height="auto"><br />
-   <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank">Download (Windows/Linux)</a>
+   <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank"><b>Download (Windows/Linux)</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://github.com/MK2112/any_to_any.py/blob/main/README.md#runtime-requirements-for-binaries">Runtime Requirements</a>
 </p>
-
-The GUI is intended for users who want as much ease of use as possible without requiring a browser.
 
 - Drag and drop files or folders for instant batch conversion
 - Select output format, directory, and advanced options
 - Merge, concatenate, or extract as easily as with the CLI/web
 - Multi-language support
 
-You can access the GUI via the [pre-packaged binaries,](https://github.com/MK2112/any_to_any.py/releases/latest) or run it directly from source.
+You can access the GUI via the [pre-packaged binaries,](https://github.com/MK2112/any_to_any.py/releases/latest).
+Alternatively, run the GUI directly from source:
 
-**Install GUI-related additional dependencies:**
 ```bash
-pip install -r requirements_gui.txt
+pip install -r requirements_gui.txt  # Install GUI-related additional dependencies
+python gui/qt_app.py  # Launch the GUI
 ```
 
-**Launch the GUI:**
-```bash
-python gui/qt_app.py
-```
-
-If you want to build a standalone executable for Windows/Linux/macOS, ideally install and use UPX:
+If you want to build the standalone executable for Windows/Linux/macOS yourself:
 ```bash
 python gui/build.py
 ```
