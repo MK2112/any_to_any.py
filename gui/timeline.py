@@ -869,12 +869,20 @@ class TimelineWidget(QWidget):
                 return clip
         return None
 
-    def _snap_time(self, value: float, exclude_id: str | None = None) -> float:
+    def _snap_time(
+        self,
+        value: float,
+        exclude_id: str | None = None,
+        exclude_ids=None,
+    ) -> float:
         if not self.snapping:
             return value
+        excluded = {exclude_id} if exclude_id is not None else set()
+        if exclude_ids:
+            excluded.update(exclude_ids)
         candidates = [0.0, self.playhead]
         for clip in self.clips:
-            if clip.clip_id == exclude_id:
+            if clip.clip_id in excluded:
                 continue
             candidates.extend((clip.start, clip.end))
         threshold = SNAP_PX / self.pps
@@ -1106,6 +1114,7 @@ class TimelineWidget(QWidget):
         self._drag = {
             "mode": mode,
             "press": pos,
+            "anchor": clip.clip_id,
             "clips": [
                 {
                     "clip": target,
@@ -1142,11 +1151,24 @@ class TimelineWidget(QWidget):
         press = self._drag["press"]
         dt = (pos.x() - press.x()) / self.pps
         changed = False
+        move_delta = None
+        if self._drag["mode"] == "move":
+            anchor = next(
+                state
+                for state in self._drag["clips"]
+                if state["clip"].clip_id == self._drag["anchor"]
+            )
+            anchor_start = self._snap_time(
+                max(0.0, anchor["start"] + dt),
+                exclude_ids={
+                    state["clip"].clip_id for state in self._drag["clips"]
+                },
+            )
+            move_delta = anchor_start - anchor["start"]
         for state in self._drag["clips"]:
             clip: TimelineClip = state["clip"]
             if self._drag["mode"] == "move":
-                new_start = max(0.0, state["start"] + dt)
-                new_start = self._snap_time(new_start, clip.clip_id)
+                new_start = max(0.0, state["start"] + move_delta)
                 new_track = state["track"] + round((pos.y() - press.y()) / TRACK_H)
                 new_track = max(0, new_track)
                 if new_start != clip.start or new_track != clip.track:
@@ -1165,8 +1187,11 @@ class TimelineWidget(QWidget):
                 new_in = min(
                     max(0.0, state["in"] + dt), max(0.0, maximum - MIN_CLIP_LEN)
                 )
-                if new_in != clip.in_point:
+                new_start = max(0.0, state["start"] + (new_in - state["in"]))
+                new_in = state["in"] + (new_start - state["start"])
+                if new_in != clip.in_point or new_start != clip.start:
                     clip.in_point = new_in
+                    clip.start = new_start
                     changed = True
             else:  # trim_right
                 source = clip.source_duration

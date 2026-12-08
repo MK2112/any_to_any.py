@@ -651,6 +651,44 @@ def test_mouse_drag_moves_and_trims_clip(main_window):
     assert clip.out_point == pytest.approx(5.0 + 40 / timeline.pps, abs=0.05)
 
 
+def test_left_trim_moves_start_and_keeps_right_edge(main_window):
+    timeline = main_window.edit_view.timeline
+    timeline.snapping = False
+    timeline.waveforms = False
+    clip = timeline.add_media(_media("/a.wav", 10.0), start=2.0, track=0)
+    clip.in_point, clip.out_point = 2.0, 8.0
+    original_end = clip.end
+    rect = timeline._clip_rect(clip)
+    left = QPointF(rect.left() + 2, rect.center().y())
+
+    QTest.mousePress(timeline, Qt.MouseButton.LeftButton, pos=left.toPoint())
+    QTest.mouseMove(timeline, (left + QPointF(40, 0)).toPoint())
+    QTest.mouseRelease(timeline, Qt.MouseButton.LeftButton)
+
+    assert clip.in_point == pytest.approx(3.0, abs=0.05)
+    assert clip.start == pytest.approx(3.0, abs=0.05)
+    assert clip.end == pytest.approx(original_end, abs=0.05)
+
+
+def test_group_move_snaps_as_one_and_preserves_spacing(main_window):
+    timeline = main_window.edit_view.timeline
+    timeline.snapping = True
+    timeline.waveforms = False
+    a = timeline.add_media(_media("/a.wav", 2.0), start=0.0, track=0)
+    b = timeline.add_media(_media("/b.wav", 2.0), start=2.1, track=1)
+    timeline.set_playhead(2.0)
+    timeline.selected_ids = {a.clip_id, b.clip_id}
+
+    center = timeline._clip_rect(a).center()
+    QTest.mousePress(timeline, Qt.MouseButton.LeftButton, pos=center.toPoint())
+    QTest.mouseMove(timeline, (center + QPointF(1.95 * timeline.pps, 0)).toPoint())
+    QTest.mouseRelease(timeline, Qt.MouseButton.LeftButton)
+
+    assert a.start == pytest.approx(2.0, abs=0.05)
+    assert b.start == pytest.approx(4.1, abs=0.05)
+    assert b.start - a.start == pytest.approx(2.1, abs=0.05)
+
+
 def test_double_click_clip_focuses_properties(main_window, qapp):
     from PyQt6.QtGui import QMouseEvent
 
