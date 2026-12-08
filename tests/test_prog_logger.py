@@ -180,7 +180,7 @@ def test_set_error_without_job_does_nothing():
 
 class TrackingLock:
     def __init__(self):
-        self._real = threading.Lock()
+        self._real = threading.RLock()
         self.entries = 0
 
     def __enter__(self):
@@ -199,6 +199,9 @@ class CountingLockFactory:
         lock = TrackingLock()
         self.created.append(lock)
         return lock
+
+    def RLock(self):
+        return self.Lock()
 
 
 def test_prog_logger_creates_one_lock_and_reuses_it(monkeypatch):
@@ -353,3 +356,43 @@ def test_web_progress_new_bar_first_update_does_not_inherit_old_bar(monkeypatch)
     logger.bars_callback("frame_index", "index", 1, old_value=0)
     assert shared["job-web-reset"]["progress"] == 10
     assert shared["job-web-reset"]["progress_percent"] == 5
+
+
+def test_bars_callback_guards_bar_state_even_for_ignored_updates(monkeypatch):
+    factory = CountingLockFactory()
+    monkeypatch.setattr(prog_mod, "threading", factory)
+    logger = ProgLogger()
+    lock = factory.created[0]
+    logger.bars.clear()
+
+    entries = lock.entries
+    logger.bars_callback("missing", "index", 1, old_value=0)
+
+    assert lock.entries == entries + 1
+
+
+def test_web_progress_reads_shared_state_under_lock(monkeypatch):
+    monkeypatch.setattr(prog_mod, "tqdm", MockTqdm)
+    lock = threading.RLock()
+
+    class GuardedDict(dict):
+        def get(self, key, default=None):
+            assert lock._is_owned(), "shared progress read without the lock"
+            return super().get(key, default)
+
+    logger = ProgLogger()
+    logger._lock = lock
+    logger.job_id = "job-guarded"
+    logger.is_web = True
+    logger.shared_progress_dict = GuardedDict(
+        {"job-guarded": {"total_files": 2, "progress": 0, "status": "processing"}}
+    )
+    shared = logger.shared_progress_dict
+    shared["job-guarded"]["total_files"] = 2
+    logger.bars.clear()
+    logger.bars["bar"] = {"total": 10}
+
+    logger.bars_callback("bar", "index", 5, old_value=0)
+
+    assert shared["job-guarded"]["progress"] == 50
+    assert shared["job-guarded"]["progress_percent"] == 25

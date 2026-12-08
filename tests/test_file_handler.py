@@ -418,3 +418,50 @@ def test_join_back_caches_case_insensitive_resolution(tmp_path):
     assert path_set in handler._join_back_cache
     handler.reset_run_outputs()
     assert handler._join_back_cache == {}
+
+
+def test_join_back_guards_cache_access(tmp_path):
+    handler = _handler()
+    lock = handler._cache_lock
+
+    class GuardedDict(dict):
+        def get(self, key, default=None):
+            assert lock.locked(), "join_back cache read without the lock"
+            return super().get(key, default)
+
+        def __setitem__(self, key, value):
+            assert lock.locked(), "join_back cache write without the lock"
+            super().__setitem__(key, value)
+
+    handler._join_back_cache = GuardedDict()
+    path_set = (str(tmp_path) + os.sep, "clip", "mp3")
+    (tmp_path / "clip.mp3").touch()
+
+    assert handler.join_back(path_set) == str(tmp_path / "clip.mp3")
+    assert handler.join_back(path_set) == str(tmp_path / "clip.mp3")
+
+
+def test_claim_guards_job_claims(tmp_path):
+    from core.utils.file_handler import _CLAIMED
+
+    handler = _handler()
+    lock = handler._claims_lock
+
+    class GuardedSet(set):
+        def add(self, item):
+            assert lock.locked(), "job claim added without the lock"
+            super().add(item)
+
+        def discard(self, item):
+            assert lock.locked(), "job claim released without the lock"
+            super().discard(item)
+
+    handler._job_claims = GuardedSet()
+    candidate = str(tmp_path / "out.mp3")
+    try:
+        assert handler._claim(candidate)
+        assert candidate in handler._job_claims
+        handler.release_claim(candidate)
+        assert candidate not in handler._job_claims
+    finally:
+        _CLAIMED.discard(os.path.abspath(candidate))

@@ -36,6 +36,14 @@ def test_web_paths_anchored_to_repo_directory():
     assert w.app.config["CONVERTED_FILES_DEST"] == os.path.join(base, "converted")
 
 
+def test_web_controllers_share_progress_lock():
+    assert w.controller.prog_logger._lock is w.progress_lock
+    job_controller = w.create_controller(
+        job_id="shared-lock-probe", shared_progress_dict={}
+    )
+    assert job_controller.prog_logger._lock is w.progress_lock
+
+
 def test_job_storage_lives_inside_configured_destinations(client, tmp_storage):
     with w.app.test_request_context():
         job_id, up_dir, cv_dir = w._create_job_storage()
@@ -241,6 +249,49 @@ def test_same_format_upload_is_preserved_for_download(client, tmp_storage):
         assert any(name.endswith("photo.png") for name in names)
         source_name = next(name for name in names if name.endswith("photo.png"))
         assert archive.read(source_name) == b"pngdata"
+
+
+def test_incompatible_upload_is_reported_as_error(client, tmp_storage):
+    tok = _csrf_for(client)
+    response = client.post(
+        "/convert",
+        data={
+            "files": [(io.BytesIO(b"audiodata"), "song.mp3")],
+            "conversionType": "png",
+            "csrf_token": tok,
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 202
+    job_id = response.get_json()["job_id"]
+
+    deadline = time.time() + 10
+    while time.time() < deadline:
+        data = client.get(f"/progress/{job_id}").get_json()
+        if data["status"] in {"done", "error", "cancelled"}:
+            break
+        time.sleep(0.02)
+
+    assert data["status"] == "error"
+    assert client.get(f"/download/{job_id}").status_code in (404, 409)
+
+
+def test_preserve_unconverted_inputs_only_keeps_allowed_names(tmp_path):
+    up_dir = tmp_path / "up"
+    cv_dir = tmp_path / "cv"
+    up_dir.mkdir()
+    cv_dir.mkdir()
+    (up_dir / "photo.png").write_bytes(b"pngdata")
+    (up_dir / "song.mp3").write_bytes(b"audiodata")
+
+    preserved = w._preserve_unconverted_inputs(
+        str(up_dir), str(cv_dir), {"photo.png"}
+    )
+
+    assert preserved == 1
+    assert (cv_dir / "photo.png").exists()
+    assert (up_dir / "song.mp3").exists()
+    assert not (cv_dir / "song.mp3").exists()
 
 
 def test_job_is_not_accessible_from_another_session(client, tmp_storage):

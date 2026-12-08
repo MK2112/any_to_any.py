@@ -196,7 +196,7 @@ def test_finalization_does_not_hold_job_lock_during_filesystem_work(
     cv_dir = tmp_path / "converted" / job_id
     up_dir.mkdir(parents=True)
     cv_dir.mkdir(parents=True)
-    (up_dir / "photo.png").write_bytes(b"pngdata")
+    (up_dir / "photo.jpeg").write_bytes(b"jpegdata")
 
     with w._job_lock:
         w._job_records[job_id] = {
@@ -225,9 +225,9 @@ def test_finalization_does_not_hold_job_lock_during_filesystem_work(
         lock_states.append(("has_output_files", w._job_lock.locked()))
         return real_has_output_files(path)
 
-    def spy_preserve_unconverted_inputs(input_dir, output_dir):
+    def spy_preserve_unconverted_inputs(input_dir, output_dir, allowed_names=None):
         lock_states.append(("preserve_unconverted_inputs", w._job_lock.locked()))
-        return real_preserve(input_dir, output_dir)
+        return real_preserve(input_dir, output_dir, allowed_names)
 
     monkeypatch.setattr(w, "_has_output_files", spy_has_output_files)
     monkeypatch.setattr(w, "_preserve_unconverted_inputs", spy_preserve_unconverted_inputs)
@@ -246,7 +246,7 @@ def test_finalization_does_not_hold_job_lock_during_filesystem_work(
 
     assert lock_states
     assert all(not held for _, held in lock_states), lock_states
-    assert (cv_dir / "photo.png").exists()  # unconverted input was preserved
+    assert (cv_dir / "photo.jpeg").exists()  # unconverted input was preserved
     with w._job_lock:
         assert w._job_records[job_id]["status"] == "done"
 
@@ -264,8 +264,8 @@ def test_api_status_keeps_terminal_progress_after_cache_eviction(api_client, mon
         headers=headers,
         data={
             "files": [
-                (io.BytesIO(b"pngdata"), "one.png"),
-                (io.BytesIO(b"pngdata"), "two.png"),
+                (io.BytesIO(b"jpegdata"), "one.jpeg"),
+                (io.BytesIO(b"jpegdata"), "two.jpeg"),
             ],
             "conversionType": "jpeg",
         },
@@ -469,3 +469,53 @@ def test_openapi_spec_and_docs(api_client):
     assert "/api/jobs" in spec.get_json()["paths"]
     assert "/api/jobs/{job_id}/download" in spec.get_json()["paths"]
     assert client.get("/api/docs").status_code == 200
+
+
+def test_leftover_failed_input_is_an_error_even_with_other_outputs(api_client):
+    _, tmp_path = api_client
+    job_id = "7" * 32
+    up_dir = tmp_path / "uploads" / job_id
+    cv_dir = tmp_path / "converted" / job_id
+    up_dir.mkdir(parents=True)
+    cv_dir.mkdir(parents=True)
+    (up_dir / "good.png").write_bytes(b"good")
+    (up_dir / "bad.png").write_bytes(b"bad")
+
+    with w._job_lock:
+        w._job_records[job_id] = {
+            "upload_dir": str(up_dir),
+            "converted_dir": str(cv_dir),
+            "status": "queued",
+            "cancel_event": threading.Event(),
+            "cleanup_lock": threading.Lock(),
+        }
+
+    class PartialController:
+        def __init__(self):
+            self.prog_logger = types.SimpleNamespace(
+                job_id=job_id, shared_progress_dict=w.shared_progress_dict
+            )
+            self.file_handler = types.SimpleNamespace()
+
+        def run(self, **kwargs):
+            with open(os.path.join(kwargs["output"], "good.jpeg"), "wb") as handle:
+                handle.write(b"converted")
+            os.remove(os.path.join(kwargs["input_path_args"][0], "good.png"))
+
+    with pytest.raises(RuntimeError, match="No output files were produced"):
+        w.send_to_backend(
+            PartialController(),
+            [str(up_dir)],
+            "jpeg",
+            str(cv_dir),
+            None,
+            "high",
+            None,
+            False,
+            False,
+        )
+
+    with w._job_lock:
+        assert w._job_records[job_id]["status"] == "error"
+    assert (cv_dir / "good.jpeg").exists()
+    assert not (cv_dir / "bad.png").exists()
