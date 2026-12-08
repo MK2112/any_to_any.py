@@ -267,7 +267,15 @@ class MovieConverter:
 
         all_pics.sort(key=lambda item: item[1][1])
 
-        for res in filter(None, run_parallel(gif_paths, _gif_to_video, env_workers)):
+        for res in filter(
+            None,
+            run_parallel(
+                gif_paths,
+                _gif_to_video,
+                env_workers,
+                self.file_handler.check_cancelled,
+            ),
+        ):
             src, out_path = res
             self.file_handler.post_process(src, out_path, delete)
 
@@ -329,6 +337,7 @@ class MovieConverter:
                         self.file_handler.join_back(movie_path_set), audio=True
                     )
                 except Exception:
+                    self.file_handler.check_cancelled()
                     video = None
                 if video is not None and self.file_handler.has_visuals(
                     movie_path_set, clip=video
@@ -384,6 +393,7 @@ class MovieConverter:
                         self.file_handler.join_back(movie_path_set)
                     )
                 except Exception:
+                    self.file_handler.check_cancelled()
                     self.event_logger.info(
                         f"[!] {lang.get_translation('audio_only_video', self.locale)}: {self.file_handler.join_back(movie_path_set)} - {lang.get_translation('skipping', self.locale)}\n"
                     )
@@ -448,7 +458,12 @@ class MovieConverter:
 
         for results in filter(
             None,
-            run_parallel(file_paths[Category.MOVIE], _movie_to_movie, env_workers),
+            run_parallel(
+                file_paths[Category.MOVIE],
+                _movie_to_movie,
+                env_workers,
+                self.file_handler.check_cancelled,
+            ),
         ):
             for src, out_path in results:
                 self.file_handler.post_process(src, out_path, delete)
@@ -639,6 +654,7 @@ class MovieConverter:
                         fps_source="tbr",
                     )
                 except Exception:
+                    self.file_handler.check_cancelled()
                     video = None
                 if video is not None and self.file_handler.has_visuals(
                     codec_path_set, clip=video
@@ -682,6 +698,7 @@ class MovieConverter:
                         except Exception:
                             if os.path.exists(out_path):
                                 os.remove(out_path)
+                            self.file_handler.check_cancelled()
                             codec_path_str = f'"{codec_path_set[2]}"'
                             self.event_logger.info(
                                 f"\n\n[!] {lang.get_translation('codec_fallback', self.locale).replace('[path]', codec_path_str).replace('[format]', f'{codec[1]}')}\n"

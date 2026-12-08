@@ -327,6 +327,7 @@ class ImageConverter:
                 self.file_handler.post_process(image_path_set, img_path, delete)
 
             except Exception as e:
+                self.file_handler.check_cancelled()
                 self.event_logger.error(
                     f"[!] {lang.get_translation('error', self.locale)} "
                     f"converting {self.file_handler.join_back(image_path_set)}: {str(e)}"
@@ -419,6 +420,7 @@ class ImageConverter:
                 file_paths[Category.MOVIE],
                 _movie_to_frames,
                 worker_count_for(self.file_handler),
+                self.file_handler.check_cancelled,
             ),
         ):
             self.file_handler.post_process(res[0], res[1], delete)

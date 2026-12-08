@@ -264,6 +264,7 @@ class DocumentConverter:
                     )
                     doc.save(pdf_path)
                 except Exception as e:
+                    self.file_handler.check_cancelled()
                     self.event_logger.error(
                         f"[!] {lang.get_translation('error', self.locale)}: "
                         f"{lang.get_translation('conversion_failed', self.locale)}: "
@@ -299,6 +300,7 @@ class DocumentConverter:
                             page.insert_image(rect, pixmap=img)
                     doc.save(pdf_path)
                 except Exception as e:
+                    self.file_handler.check_cancelled()
                     self.event_logger.error(
                         f"[!] {lang.get_translation('error', self.locale)}: "
                         f"{lang.get_translation('conversion_failed', self.locale)}: "
@@ -326,6 +328,7 @@ class DocumentConverter:
                     fps_source="tbr",
                 )
             except Exception:
+                self.file_handler.check_cancelled()
                 clip = None
             if clip is None or not self.file_handler.has_visuals(
                 movie_path_set, clip=clip
@@ -357,6 +360,7 @@ class DocumentConverter:
                     page.insert_image(rect, pixmap=pix)
                 doc.save(pdf_path)
             except Exception as e:
+                self.file_handler.check_cancelled()
                 self.event_logger.error(
                     f"[!] {lang.get_translation('error', self.locale)}: "
                     f"{lang.get_translation('conversion_failed', self.locale)}: "
@@ -399,6 +403,7 @@ class DocumentConverter:
                             document = mammoth.convert_to_html(docx_doc)
                         HTML(string=document.value.encode("utf-8")).write_pdf(pdf_path)
                 except Exception as e:
+                    self.file_handler.check_cancelled()
                     self.event_logger.error(
                         f"[!] {lang.get_translation('error', self.locale)}: "
                         f"{lang.get_translation('conversion_failed', self.locale)}: "
@@ -531,6 +536,7 @@ class DocumentConverter:
                             f"[!] {lang.get_translation('embed_subtitles_fail', self.locale)} '{input_path}'"
                         )
             except Exception as e:
+                self.file_handler.check_cancelled()
                 self.event_logger.info(
                     f"[!] {lang.get_translation('extract_subtitles_fail', self.locale)} {str(e)}"
                 )

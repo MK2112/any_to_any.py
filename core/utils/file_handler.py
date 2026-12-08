@@ -254,7 +254,7 @@ def effective_fps(clip_fps, requested=None, default: int = 24):
     return clip_fps if clip_fps else default
 
 
-def run_parallel(items, fn, max_workers):
+def run_parallel(items, fn, max_workers, check_cancelled=None):
     items = list(items)
     if len(items) <= 1 or max_workers <= 1:
         results = []
@@ -264,6 +264,8 @@ def run_parallel(items, fn, max_workers):
             except ConversionCancelled:
                 raise
             except Exception as e:
+                if check_cancelled is not None:
+                    check_cancelled()
                 logging.getLogger(__name__).error(f"[!] Skipping {item}: {e}")
         return results
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -278,6 +280,8 @@ def run_parallel(items, fn, max_workers):
             except ConversionCancelled:
                 raise
             except Exception as e:
+                if check_cancelled is not None:
+                    check_cancelled()
                 logging.getLogger(__name__).error(
                     f"[!] Skipping {futures[future]}: {e}"
                 )
