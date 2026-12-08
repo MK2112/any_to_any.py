@@ -587,7 +587,7 @@ class Controller:
             if os.path.isdir(self.output):
                 pass
             elif os.path.isfile(self.output):
-                self.output = os.path.dirname(self.output)
+                self.output = os.path.dirname(self.output) or "."
             elif "." in os.path.basename(self.output):
                 self.output = os.path.dirname(self.output) or "."
 

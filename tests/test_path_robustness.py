@@ -330,3 +330,60 @@ def test_dropzone_distinct_relative_output_is_allowed(
     _run_dropzone(controller, ".", "../out")
 
     watched.assert_called_once_with(watch_dir)
+
+
+def _run_single_file(controller, input_path, output=None):
+    controller.run(
+        input_path_args=[input_path],
+        format="mp3",
+        output=output,
+        framerate=None,
+        quality=None,
+        split=None,
+        merge=False,
+        concat=False,
+        delete=False,
+        across=False,
+        recursive=False,
+        dropzone=False,
+        language=None,
+        workers=1,
+    )
+
+
+def test_relative_single_file_without_output_uses_working_directory(
+    controller, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "clip.mp4").touch()
+
+    _run_single_file(controller, "clip.mp4")
+
+    assert Path(controller.output) == tmp_path
+    assert controller.audio_converter.to_audio.called
+
+
+def test_relative_existing_file_as_output_uses_working_directory(
+    controller, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "clip.mp4").touch()
+
+    _run_single_file(controller, "clip.mp4", "clip.mp4")
+
+    assert Path(controller.output) == tmp_path
+    assert controller.audio_converter.to_audio.called
+
+
+def test_relative_subdirectory_input_without_output_keeps_its_directory(
+    controller, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    subdir = tmp_path / "subdir"
+    subdir.mkdir()
+    (subdir / "clip.mp4").touch()
+
+    _run_single_file(controller, "subdir/clip.mp4")
+
+    assert Path(controller.output) == subdir
+    assert controller.audio_converter.to_audio.called
