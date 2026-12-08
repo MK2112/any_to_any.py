@@ -129,10 +129,18 @@ class Controller:
     _RES_HLS = frozenset({"426x240", "640x360", "854x480", "1280x720", "1920x1080"})
 
     def __init__(
-        self, job_id=None, shared_progress_dict=None, locale=None, is_web: bool = False
+        self,
+        job_id=None,
+        shared_progress_dict=None,
+        locale=None,
+        is_web: bool = False,
+        progress_lock=None,
     ):
         self.prog_logger = ProgLogger(
-            job_id=job_id, shared_progress_dict=shared_progress_dict, is_web=is_web
+            job_id=job_id,
+            shared_progress_dict=shared_progress_dict,
+            is_web=is_web,
+            progress_lock=progress_lock,
         )
 
         self.locale = lang.get_system_language() if locale is None else locale

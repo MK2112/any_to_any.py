@@ -8,7 +8,13 @@ from proglog import ProgressBarLogger
 class ProgLogger(ProgressBarLogger):
     # Custom logger extracting progress info from moviepy video processing operations.
     # Optionally writes progress to a shared dict for web reporting
-    def __init__(self, job_id=None, shared_progress_dict=None, is_web: bool = False):
+    def __init__(
+        self,
+        job_id=None,
+        shared_progress_dict=None,
+        is_web: bool = False,
+        progress_lock=None,
+    ):
         super().__init__()
         self.start_time, self.last_print_time = None, None
         self.print_interval = 0.1  # Frequency of progress updates [s]
@@ -20,7 +26,7 @@ class ProgLogger(ProgressBarLogger):
         self.completed_files = 0
         self._completed_sources = set()
         self._file_progress = 0
-        self._lock = threading.Lock()
+        self._lock = progress_lock if progress_lock is not None else threading.RLock()
         if self.job_id and self.shared_progress_dict is not None:
             total_files = 1
             existing = self.shared_progress_dict.get(self.job_id)
@@ -56,6 +62,10 @@ class ProgLogger(ProgressBarLogger):
             return f"{secs}s"
 
     def bars_callback(self, bar, attr, value, old_value=None):
+        with self._lock:
+            self._bars_callback_locked(bar, attr, value, old_value)
+
+    def _bars_callback_locked(self, bar, attr, value, old_value=None):
         current_time = time.time()
 
         if bar not in self.bars:

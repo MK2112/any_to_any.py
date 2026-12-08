@@ -291,10 +291,14 @@ def _rate_check(max_req: int = 30, window: int = 3600) -> callable:
 
 
 def create_controller(
-    job_id: str = None, shared_progress_dict: dict = None
+    job_id: str = None, shared_progress_dict: dict = None, progress_lock=None
 ) -> Controller:
+    lock = progress_lock if progress_lock is not None else globals().get("progress_lock")
     controller = Controller(
-        job_id=job_id, shared_progress_dict=shared_progress_dict, is_web=True
+        job_id=job_id,
+        shared_progress_dict=shared_progress_dict,
+        is_web=True,
+        progress_lock=lock,
     )
     controller.web_host = _browser_url()
     return controller
@@ -307,10 +311,12 @@ def _browser_url() -> str:
     return f"{scheme}://{host}:{port}"
 
 
-controller = create_controller()
 shared_progress_dict = {}
-progress_lock = threading.Lock()
+# ProgLogger writes to shared_progress_dict from worker threads; the web
+# readers must use the very same (reentrant) lock.
+progress_lock = threading.RLock()
 _last_progress_cache = {}
+controller = create_controller(progress_lock=progress_lock)
 
 
 def _cleanup_expired_jobs() -> None:
@@ -766,7 +772,9 @@ def create_conversion_endpoint(merge: bool = False, concat: bool = False):
                 merge=merge, concat=concat
             )
             job_controller = create_controller(
-                job_id=job_id, shared_progress_dict=shared_progress_dict
+                job_id=job_id,
+                shared_progress_dict=shared_progress_dict,
+                progress_lock=progress_lock,
             )
 
             resolution = None if (merge or concat) else resolution
@@ -1139,7 +1147,9 @@ def api_create_job():
             record["webhook_url"] = webhook_url
             record["api_job"] = True
         job_controller = create_controller(
-            job_id=job_id, shared_progress_dict=shared_progress_dict
+            job_id=job_id,
+            shared_progress_dict=shared_progress_dict,
+            progress_lock=progress_lock,
         )
         future = _job_executor.submit(
             send_to_backend,

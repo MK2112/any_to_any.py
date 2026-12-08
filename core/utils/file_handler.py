@@ -298,14 +298,17 @@ class FileHandler:
         self.cancel_event = None
         self.max_workers = resolve_worker_count()
         self._job_claims = set()
+        self._claims_lock = threading.Lock()
         self._join_back_cache = {}
+        self._cache_lock = threading.Lock()
         self._tracked_outputs = None
         self._run_outputs = set()
         self._tracked_outputs_lock = threading.Lock()
 
     def join_back(self, file_path_set: tuple) -> str:
         # Join back the file path set to a concurrent path
-        cached = self._join_back_cache.get(file_path_set)
+        with self._cache_lock:
+            cached = self._join_back_cache.get(file_path_set)
         if cached is not None:
             return cached
         path = os.path.abspath(
@@ -323,7 +326,8 @@ class FileHandler:
                         break
             except OSError:
                 pass
-        self._join_back_cache[file_path_set] = path
+        with self._cache_lock:
+            self._join_back_cache[file_path_set] = path
         return path
 
     def _resolve_output_file_conflict(self, output_path: str) -> str:
@@ -374,7 +378,8 @@ class FileHandler:
 
     def _resolve_output_dir_conflict(self, dir_path: str) -> str:
         resolved = safe_output_dir(dir_path, timeout=self.CONFLICT_RESOLUTION_TIMEOUT)
-        self._job_claims.add(os.path.abspath(resolved))
+        with self._claims_lock:
+            self._job_claims.add(os.path.abspath(resolved))
         return resolved
 
     def check_cancelled(self) -> None:
@@ -383,22 +388,26 @@ class FileHandler:
 
     def _claim(self, candidate: str) -> bool:
         if _claim_name(candidate):
-            self._job_claims.add(candidate)
+            with self._claims_lock:
+                self._job_claims.add(candidate)
             return True
         return False
 
     def release_claim(self, candidate: str) -> None:
         resolved = os.path.abspath(candidate)
         _release_name(resolved)
-        self._job_claims.discard(resolved)
+        with self._claims_lock:
+            self._job_claims.discard(resolved)
 
     def release_job_claims(self) -> None:
-        for candidate in self._job_claims:
-            _release_name(candidate)
-        self._job_claims.clear()
+        with self._claims_lock:
+            for candidate in self._job_claims:
+                _release_name(candidate)
+            self._job_claims.clear()
 
     def reset_run_outputs(self) -> None:
-        self._join_back_cache.clear()
+        with self._cache_lock:
+            self._join_back_cache.clear()
         with self._tracked_outputs_lock:
             self._run_outputs.clear()
 
