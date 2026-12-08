@@ -264,3 +264,69 @@ def test_file_handler_dissection(controller):
     file_info = ("/tmp/test/", "file.some.ext", "mp3")
     joined = controller.file_handler.join_back(file_info)
     assert joined.endswith("file.some.ext.mp3")
+
+
+def _run_dropzone(controller, input_path, output):
+    controller.run(
+        input_path_args=[input_path],
+        format="mp3",
+        output=output,
+        framerate=None,
+        quality=None,
+        split=None,
+        merge=False,
+        concat=False,
+        delete=False,
+        across=False,
+        recursive=False,
+        dropzone=True,
+        language=None,
+        workers=1,
+    )
+
+
+def test_dropzone_relative_output_equal_to_input_is_rejected(
+    controller, tmp_path, monkeypatch
+):
+    # -i . -o . -z must not watch its own output directory
+    watch_dir = tmp_path / "watch"
+    watch_dir.mkdir()
+    monkeypatch.chdir(watch_dir)
+    watched = MagicMock()
+    monkeypatch.setattr(controller, "watch_dropzone", watched)
+
+    with pytest.raises(SystemExit):
+        _run_dropzone(controller, ".", ".")
+
+    watched.assert_not_called()
+
+
+def test_dropzone_relative_output_inside_input_is_rejected(
+    controller, tmp_path, monkeypatch
+):
+    # -i /watch -o ./sub -z run from /watch must not watch /watch/sub
+    watch_dir = tmp_path / "watch"
+    watch_dir.mkdir()
+    monkeypatch.chdir(watch_dir)
+    watched = MagicMock()
+    monkeypatch.setattr(controller, "watch_dropzone", watched)
+
+    with pytest.raises(SystemExit):
+        _run_dropzone(controller, str(watch_dir), "./sub")
+
+    watched.assert_not_called()
+
+
+def test_dropzone_distinct_relative_output_is_allowed(
+    controller, tmp_path, monkeypatch
+):
+    # A relative output outside the watched directory must still be accepted
+    watch_dir = tmp_path / "watch"
+    watch_dir.mkdir()
+    monkeypatch.chdir(watch_dir)
+    watched = MagicMock()
+    monkeypatch.setattr(controller, "watch_dropzone", watched)
+
+    _run_dropzone(controller, ".", "../out")
+
+    watched.assert_called_once_with(watch_dir)

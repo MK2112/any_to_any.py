@@ -621,7 +621,11 @@ class Controller:
                     f"[!] {lang.get_translation('error', self.locale)}: {lang.get_translation('no_dir_exist', self.locale).replace('[dir]', f'{input_path}')}",
                 )
             self.input = Path(input_path)
-            self.output = Path(self.output) if self.output is not None else None
+            self.output = (
+                Path(os.path.abspath(self.output))
+                if self.output is not None
+                else None
+            )
 
             if self.output is None:
                 end_with_msg(
