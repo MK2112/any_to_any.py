@@ -456,8 +456,32 @@ def _has_output_files(output_dir: str) -> bool:
     return False
 
 
-def _preserve_unconverted_inputs(input_dir: str, output_dir: str) -> int:
-    # Keep skipped or unread inputs downloadable instead of discarding them
+def _same_format_input_names(input_dir: str, requested_format: str | None) -> set[str]:
+    if not requested_format or not os.path.isdir(input_dir):
+        return set()
+    targets = {requested_format.lower().lstrip(".")}
+    if "jpg" in targets:
+        targets.add("jpeg")
+    if "jpeg" in targets:
+        targets.add("jpg")
+    if "tif" in targets:
+        targets.add("tiff")
+    if "tiff" in targets:
+        targets.add("tif")
+    names = set()
+    with os.scandir(input_dir) as entries:
+        for entry in entries:
+            if not entry.is_file():
+                continue
+            ext = os.path.splitext(entry.name)[1].lstrip(".").lower()
+            if ext in targets:
+                names.add(entry.name)
+    return names
+
+
+def _preserve_unconverted_inputs(
+    input_dir: str, output_dir: str, allowed_names: set[str] | None = None
+) -> int:
     if (
         not input_dir
         or not output_dir
@@ -470,6 +494,8 @@ def _preserve_unconverted_inputs(input_dir: str, output_dir: str) -> int:
     with os.scandir(input_dir) as entries:
         for entry in entries:
             if not entry.is_file():
+                continue
+            if allowed_names is not None and entry.name not in allowed_names:
                 continue
             destination = os.path.join(output_dir, entry.name)
             base, ext = os.path.splitext(entry.name)
@@ -714,16 +740,21 @@ def send_to_backend(
         with fs_lock if fs_lock is not None else contextlib.nullcontext():
             had_output = _has_output_files(output)
             preserved = 0
-            if not cancelled and input_path_args and os.path.exists(input_path_args[0]):
-                preserved = _preserve_unconverted_inputs(input_path_args[0], output)
-                if not _has_output_files(input_path_args[0]):
-                    shutil.rmtree(input_path_args[0], ignore_errors=True)
-        if (
-            not cancelled
-            and total_files > 0
-            and not had_output
-            and not preserved
-            and not error
+            remaining = 0
+            input_dir = input_path_args[0] if input_path_args else None
+            if input_dir and os.path.isdir(input_dir):
+                with os.scandir(input_dir) as entries:
+                    remaining = sum(1 for entry in entries if entry.is_file())
+            if not cancelled and input_dir and os.path.isdir(input_dir):
+                same_format = _same_format_input_names(input_dir, format)
+                preserved = _preserve_unconverted_inputs(
+                    input_dir, output, same_format
+                )
+                if not _has_output_files(input_dir):
+                    shutil.rmtree(input_dir, ignore_errors=True)
+        failed_inputs = remaining - preserved
+        if not cancelled and not error and (
+            failed_inputs > 0 or (total_files > 0 and not had_output and not preserved)
         ):
             error = RuntimeError("No output files were produced")
         status = "cancelled" if cancelled else ("error" if error else "done")
