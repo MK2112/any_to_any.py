@@ -1035,9 +1035,7 @@ class EditView(QWidget):
             button.setChecked(bool(state.get(key)))
             button.blockSignals(False)
         self.track_volume_spin.blockSignals(True)
-        self.track_volume_spin.setValue(
-            round(float(state.get("volume", 1.0)) * 100)
-        )
+        self.track_volume_spin.setValue(round(float(state.get("volume", 1.0)) * 100))
         self.track_volume_spin.blockSignals(False)
 
     def _set_track_flag(self, key: str, checked: bool) -> None:
@@ -1612,23 +1610,37 @@ class EditView(QWidget):
         }
 
         if mode == "timeline":
-            has_video = any(media_kind(c["path"]) == "movie" for c in job["clips"])
+            has_video = any(
+                media_kind(c["path"]) in ("movie", "image") for c in job["clips"]
+            )
             movie_formats = self.main.controller._supported_formats.get(
                 Category.MOVIE, {}
+            )
+            codec_formats = self.main.controller._supported_formats.get(
+                Category.MOVIE_CODECS, {}
             )
             audio_formats = self.main.controller._supported_formats.get(
                 Category.AUDIO, {}
             )
             candidates = formats or []
             if has_video:
-                ext = next((f for f in candidates if f in movie_formats), "mp4")
+                ext, video_codec = "mp4", movie_formats["mp4"][0]
+                for fmt in candidates:
+                    if fmt in movie_formats:
+                        ext, video_codec = fmt, movie_formats[fmt][0]
+                        break
+                    if fmt in codec_formats:
+                        ext, video_codec = codec_formats[fmt][1], codec_formats[fmt][0]
+                        break
+                    if fmt == "gif":
+                        ext, video_codec = "gif", "gif"
+                        break
             else:
                 ext = next((f for f in candidates if f in audio_formats), "mp3")
+                video_codec = None
             job["output_ext"] = ext
             job["has_video"] = has_video
-            job["video_codec"] = (
-                movie_formats[ext][0] if has_video and ext in movie_formats else None
-            )
+            job["video_codec"] = video_codec
             job["audio_codec"] = (
                 audio_formats[ext] if not has_video and ext in audio_formats else None
             )

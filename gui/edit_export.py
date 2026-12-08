@@ -260,7 +260,7 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
                     audio = _compose_audio(segment.audio, volume, muted, start)
                     if audio is not None:
                         audio_segments.append(audio)
-            else:
+            elif kind == "audio":
                 source = AudioFileClip(path)
                 opened.append(source)
                 end = min(source_end, source.duration)
@@ -368,10 +368,18 @@ class EditExportThread(QThread):
                 }
             )
 
+        def discard_partial():
+            try:
+                if os.path.exists(output_path):
+                    os.remove(output_path)
+            except OSError:
+                pass
+
         try:
             with FFmpegProcessTracker(self._cancel_event):
                 render_timeline(self.job, self._cancel_event, output_path, report)
             if self._cancelled:
+                discard_partial()
                 self.progress_updated.emit(
                     {
                         "progress": 0,
@@ -393,8 +401,10 @@ class EditExportThread(QThread):
             )
             self.edit_finished.emit(self.job_id, output_dir, bool(produced))
         except SystemExit as exc:
+            discard_partial()
             self.error_occurred.emit(str(exc) or "Rendering stopped early")
         except ConversionCancelled:
+            discard_partial()
             self.progress_updated.emit(
                 {
                     "progress": 0,
@@ -405,8 +415,10 @@ class EditExportThread(QThread):
             )
             self.edit_cancelled.emit(self.job_id)
         except Exception as exc:
+            discard_partial()
             self.error_occurred.emit(f"{type(exc).__name__}: {exc}")
         except BaseException as exc:
+            discard_partial()
             self.error_occurred.emit(f"{type(exc).__name__}: {exc}")
 
     def run(self) -> None:
