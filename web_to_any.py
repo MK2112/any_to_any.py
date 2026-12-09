@@ -243,9 +243,10 @@ def release_untransferred_conversion_slot(exception=None):
 def headers(response):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
-    response.headers["Strict-Transport-Security"] = (
-        "max-age=31536000; includeSubDomains"
-    )
+    if request.is_secure:
+        response.headers["Strict-Transport-Security"] = (
+            "max-age=31536000; includeSubDomains"
+        )
     return response
 
 
@@ -678,6 +679,7 @@ def send_to_backend(
     concat: bool,
     resolution: str = None,
     metadata_mode: str = "none",
+    language: str = None,
 ):
     job_id = getattr(controller_instance.prog_logger, "job_id", None)
     shared_dict = getattr(controller_instance.prog_logger, "shared_progress_dict", None)
@@ -725,7 +727,7 @@ def send_to_backend(
                 across=False,
                 recursive=False,
                 dropzone=False,
-                language="en_US",
+                language=language or "en_US",
                 workers=1,
                 preserve_meta=metadata_mode == "preserve",
                 add_tag=False,
@@ -809,6 +811,7 @@ def create_conversion_endpoint(merge: bool = False, concat: bool = False):
             )
 
             resolution = None if (merge or concat) else resolution
+            language = session.get("language", "en_US")
 
             future = _job_executor.submit(
                 send_to_backend,
@@ -823,6 +826,7 @@ def create_conversion_endpoint(merge: bool = False, concat: bool = False):
                 concat,
                 resolution,
                 metadata_mode,
+                language,
             )
             with _job_lock:
                 _job_records[job_id]["future"] = future
@@ -1094,14 +1098,7 @@ def _webhook_url_is_safe(url: str) -> bool:
             address = ipaddress.ip_address(info[4][0])
         except ValueError:
             return False
-        if (
-            address.is_private
-            or address.is_loopback
-            or address.is_link_local
-            or address.is_multicast
-            or address.is_reserved
-            or address.is_unspecified
-        ):
+        if not address.is_global:
             return False
     return True
 
@@ -1114,6 +1111,11 @@ def _send_webhook(job_id: str) -> None:
         url, status = record.get("webhook_url"), record.get("status", "unknown")
         error = record.get("error")
     if not url:
+        return
+    # Re-validate right before delivery: DNS may have been rebound since the
+    # webhook URL was accepted at submission time.
+    if not _webhook_url_is_safe(url):
+        app.logger.warning("Webhook for job %s refused: non-public URL", job_id)
         return
     body = json.dumps(
         {
@@ -1182,6 +1184,7 @@ def api_create_job():
             shared_progress_dict=shared_progress_dict,
             progress_lock=progress_lock,
         )
+        language = session.get("language", "en_US")
         future = _job_executor.submit(
             send_to_backend,
             job_controller,
@@ -1195,6 +1198,7 @@ def api_create_job():
             False,
             resolution,
             metadata_mode,
+            language,
         )
         with _job_lock:
             _job_records[job_id]["future"] = future

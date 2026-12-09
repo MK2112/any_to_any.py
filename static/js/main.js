@@ -165,13 +165,17 @@ function submitForm(endpoint) {
         body: formData
     })
     .then(response => {
-        hideLoader();
         if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
+            // Surface the server's error description when it sends one
+            return response.json().catch(() => null).then(data => {
+                const detail = data && (data.error || data.description);
+                throw new Error(detail || `HTTP error! status: ${response.status}`);
+            });
         }
         return response.json();
     })
     .then(data => {
+        hideLoader();
         if (!data.job_id) {
             throw new Error('No job ID received from server');
         }
@@ -179,6 +183,13 @@ function submitForm(endpoint) {
             csrfInput.value = data.csrf_token;
         }
         activeJobId = data.job_id;
+        // Upload accepted: clear the selection for the next job
+        uploadedFiles = [];
+        const fileList = document.getElementById('file-list');
+        if (fileList) fileList.innerHTML = '';
+        const fileInput = document.getElementById('files');
+        if (fileInput) fileInput.value = '';
+        updateResolutionOptions();
         pollProgress(data.job_id);
     })
     .catch(error => {
@@ -186,13 +197,11 @@ function submitForm(endpoint) {
         errorMessage.style.display = 'block';
         errorMessage.textContent = `Error: ${error.message}`;
         console.error('Conversion error:', error);
-        const fileInput = document.getElementById('files');
-        if (fileInput) fileInput.value = '';
+        // Keep the selected files so a transient error does not force a re-upload
+        updateResolutionOptions();
     })
     .finally(() => {
         submittingJob = false;
-        uploadedFiles = [];
-        document.getElementById('file-list').innerHTML = '';
     });
 }
 
