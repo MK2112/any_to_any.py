@@ -9,6 +9,7 @@ import threading
 
 from dataclasses import dataclass
 from gui.timeline import media_kind
+from utils.category import Category
 from proglog import ProgressBarLogger
 from core.controller import Controller
 from PyQt6.QtCore import QThread, pyqtSignal
@@ -45,6 +46,7 @@ class RenderStep:
     formats: list | None = None
     merge: bool = False
     concat: bool = False
+    across: bool = False
     trim: str | None = None
     split_at: str | None = None
     label: str = ""
@@ -61,7 +63,7 @@ class RenderStep:
             merge=self.merge,
             concat=self.concat,
             delete=False,
-            across=False,
+            across=self.across,
             recursive=False,
             dropzone=False,
             language=None,
@@ -90,7 +92,8 @@ def _compose_audio(clip, volume: float, muted: bool, start: float):
 
 
 def _trim_spec(clip: dict) -> str | None:
-    # Return a --trim range for a clip, or None when not trimmed
+    if media_kind(clip.get("path", "")) == "image":
+        return None
     in_point = float(clip.get("in") or 0.0)
     out_point = clip.get("out")
     duration = float(clip.get("duration") or 0.0)
@@ -126,11 +129,25 @@ def build_steps(job: dict, temp_dir: str) -> tuple[list[RenderStep], int]:
     steps: list[RenderStep] = []
 
     if job.get("mode") == "stitch":
+        target_category = job.get("target_category")
+
+        def _needs_prerender(clip: dict) -> bool:
+            kind = media_kind(clip["path"])
+            if kind not in ("image", "movie", "audio"):
+                return False
+            if target_category == Category.AUDIO.value:
+                return kind == "movie"
+            if target_category == Category.IMAGE.value:
+                return kind == "movie"
+            if target_category == Category.MOVIE.value:
+                return kind == "image"
+            return False
+
         segments = []
         for index, clip in enumerate(job["clips"]):
             path = clip["path"]
             trim = _trim_spec(clip)
-            if trim is None:
+            if trim is None and not _needs_prerender(clip):
                 segments.append(path)
                 continue
             part_dir = os.path.join(temp_dir, f"segment_{index:04d}")
@@ -172,20 +189,21 @@ def build_steps(job: dict, temp_dir: str) -> tuple[list[RenderStep], int]:
                 output=output,
                 formats=formats,
                 merge=True,
+                across=True,  # both explicit inputs must reach merge together
                 label=label,
             )
         )
     else:
-        clip = job["clips"][0]
-        steps.append(
-            RenderStep(
-                inputs=[clip["path"]],
-                output=output,
-                formats=formats,
-                trim=_trim_spec(clip),
-                label=label,
+        for clip in job["clips"]:
+            steps.append(
+                RenderStep(
+                    inputs=[clip["path"]],
+                    output=output,
+                    formats=formats,
+                    trim=_trim_spec(clip),
+                    label=label,
+                )
             )
-        )
     return steps, len(job["clips"]) if job.get("mode") == "stitch" else len(steps)
 
 

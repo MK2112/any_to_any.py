@@ -1494,8 +1494,13 @@ class EditView(QWidget):
 
     def _on_format_changed(self) -> None:
         text = self.format_combo.currentText().strip()
-        data = self.format_combo.currentData()
-        chosen = data if data else (text.split(",")[0].strip() if text else "")
+        index = self.format_combo.currentIndex()
+        data = (
+            self.format_combo.itemData(index)
+            if index >= 0 and self.format_combo.itemText(index) == text
+            else None
+        )
+        chosen = data if data else (text.split(",")[0].strip().lower() if text else "")
         if chosen in (None, "", "original") or chosen.startswith("---"):
             allowed = self.main.controller._STD_RES
         else:
@@ -1608,6 +1613,10 @@ class EditView(QWidget):
                 for index in range(len(self.timeline.track_names))
             },
         }
+
+        controller = self.main.controller
+        if formats:
+            job["target_category"] = controller._format_category.get(formats[0])
 
         if mode == "timeline":
             has_video = any(
