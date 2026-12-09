@@ -116,9 +116,10 @@ def _ui_colors() -> dict:
     }
 
 
-def probe_duration(path: str) -> float | None:
+def probe_duration(path: str, process_holder: list | None = None) -> float | None:
+    process = None
     try:
-        result = subprocess.run(
+        process = subprocess.Popen(
             [
                 "ffprobe",
                 "-v",
@@ -129,15 +130,26 @@ def probe_duration(path: str) -> float | None:
                 "default=nw=1:nk=1",
                 path,
             ],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
             text=True,
-            timeout=8,
         )
-        value = float(result.stdout.strip())
+        if process_holder is not None:
+            process_holder[0] = process
+        stdout, _ = process.communicate(timeout=8)
+        value = float(stdout.strip())
         if value > 0:
             return value
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
+    finally:
+        if process_holder is not None:
+            process_holder[0] = None
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
     try:
         if str(path).lower().endswith(".wav"):
             import wave
@@ -155,7 +167,6 @@ def probe_duration(path: str) -> float | None:
 
 
 def media_kind(path: str) -> str:
-    """Return the media category using the controller's format table."""
     from gui.formats import kind_for
 
     return kind_for(path)
@@ -245,6 +256,7 @@ class ThumbnailWorker(QThread):
         self._queue: list[TimelineClip] = []
         self._lock = threading.Lock()
         self._stop = False
+        self._process = None
         self._cache: dict[tuple[str, float], list] = {}
 
     def request(self, clip: TimelineClip) -> None:
@@ -264,6 +276,12 @@ class ThumbnailWorker(QThread):
 
     def stop(self) -> None:
         self._stop = True
+        process = self._process
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
         if self.isRunning():
             self.wait(5000)
 
@@ -288,7 +306,7 @@ class ThumbnailWorker(QThread):
         folder = tempfile.mkdtemp(prefix="any2any_thumbs_")
         try:
             pattern = os.path.join(folder, "thumb_%03d.jpg")
-            subprocess.run(
+            self._process = subprocess.Popen(
                 [
                     "ffmpeg",
                     "-v",
@@ -302,9 +320,11 @@ class ThumbnailWorker(QThread):
                     str(count),
                     pattern,
                 ],
-                capture_output=True,
-                timeout=30,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
+            self._process.communicate(timeout=30)
+            self._process = None
             images = []
             for name in sorted(Path(folder).glob("thumb_*.jpg")):
                 image = QImage(str(name))
@@ -314,6 +334,13 @@ class ThumbnailWorker(QThread):
         except (OSError, subprocess.SubprocessError):
             return []
         finally:
+            process = self._process
+            self._process = None
+            if process is not None and process.poll() is None:
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
             shutil.rmtree(folder, ignore_errors=True)
 
 
@@ -1241,9 +1268,14 @@ class TimelineWidget(QWidget):
             factor = 1.15 if delta.y() > 0 else 1 / 1.15
             self._set_pps(self.pps * factor)
         else:
-            step = (delta.x() or delta.y()) * 0.6
-            self._h_scroll.setValue(int(self._h_scroll.value() - step))
-            self._v_scroll.setValue(int(self._v_scroll.value() - step))
+            if delta.x():
+                self._h_scroll.setValue(
+                    int(self._h_scroll.value() - delta.x() * 0.6)
+                )
+            if delta.y():
+                self._v_scroll.setValue(
+                    int(self._v_scroll.value() - delta.y() * 0.6)
+                )
         event.accept()
 
     def keyPressEvent(self, event):

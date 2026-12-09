@@ -90,6 +90,7 @@ class MediaProbeWorker(QThread):
         super().__init__(parent)
         self._queue: list[str] = []
         self._stop = False
+        self._holder: list | None = None
 
     def enqueue(self, paths) -> None:
         self._queue.extend(path for path in paths if path)
@@ -98,13 +99,23 @@ class MediaProbeWorker(QThread):
 
     def stop(self) -> None:
         self._stop = True
+        holder = self._holder
+        process = holder[0] if holder else None
+        if process is not None and process.poll() is None:
+            try:
+                process.terminate()
+            except OSError:
+                pass
         if self.isRunning():
-            self.wait(10000)
+            self.wait(5000)
 
     def run(self) -> None:
         while not self._stop and self._queue:
             path = self._queue.pop(0)
-            duration = probe_duration(path)
+            holder = [None]
+            self._holder = holder
+            duration = probe_duration(path, holder)
+            self._holder = None
             self.media_ready.emit(path, float(duration or 0.0))
 
 
@@ -1455,10 +1466,14 @@ class EditView(QWidget):
         source = clip.source_duration
         clip.start = max(0.0, self.pos_spin.value())
         clip.in_point = max(0.0, self.in_spin.value())
+        if source > 0 and clip.media.kind != "image":
+            clip.in_point = min(clip.in_point, max(0.0, source - 0.01))
         out = self.out_spin.value()
         if source > 0 and clip.media.kind != "image":
             out = min(out, source)
-        clip.out_point = out if out > clip.in_point + 0.01 else clip.in_point + 0.01
+            clip.out_point = min(max(out, clip.in_point + 0.01), source)
+        else:
+            clip.out_point = max(out, clip.in_point + 0.01)
         clip.volume = max(0.0, self.volume_spin.value() / 100.0)
         clip.muted = self.mute_check.isChecked()
         self.length_label.setText(_fmt(clip.length))
@@ -1582,6 +1597,7 @@ class EditView(QWidget):
 
         job = {
             "mode": mode,
+            "locale": self.locale,
             "clips": [
                 {
                     "path": clip.media.path,

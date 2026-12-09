@@ -461,7 +461,70 @@ def test_split_page_count_uses_single_pdf(main_window, tmp_path):
 
     assert main_window._split_page_count([str(pdf_path)]) == 10
     assert main_window._split_page_count([]) is None
-    assert main_window._split_page_count([str(pdf_path), str(pdf_path)]) is None
+    assert main_window._split_page_count([str(pdf_path), str(pdf_path)]) == 10
+
+
+def test_split_page_count_uses_smallest_pdf(main_window, tmp_path):
+    import pymupdf
+
+    paths = []
+    for index, page_count in enumerate((3, 7)):
+        pdf_path = tmp_path / f"doc{index}.pdf"
+        document = pymupdf.open()
+        for _ in range(page_count):
+            document.new_page()
+        document.save(str(pdf_path))
+        document.close()
+        paths.append(str(pdf_path))
+
+    assert main_window._split_page_count(paths) == 3
+    assert main_window._is_valid_split_pattern("1-3", 3)
+    assert not main_window._is_valid_split_pattern("1-5", 3)
+    assert not main_window._is_valid_split_pattern("rest", 0)
+
+
+def test_expand_paths_respects_recursive_checkbox(main_window, tmp_path):
+    nested = tmp_path / "sub"
+    nested.mkdir()
+    top = tmp_path / "top.mp3"
+    top.touch()
+    deep = nested / "deep.mp3"
+    deep.touch()
+
+    main_window.recursive_check.setChecked(False)
+    assert main_window._expand_paths([str(tmp_path)]) == [str(top)]
+
+    main_window.recursive_check.setChecked(True)
+    assert sorted(main_window._expand_paths([str(tmp_path)])) == sorted(
+        [str(top), str(deep)]
+    )
+
+
+def test_conversion_thread_passes_locale(qapp):
+    from types import SimpleNamespace
+    from gui.qt_app import ConversionThread
+
+    observed = {}
+
+    class FakeController:
+        def __init__(self, **kwargs):
+            observed.update(kwargs)
+            self.file_handler = SimpleNamespace(cancel_event=None)
+            kwargs["shared_progress_dict"][kwargs["job_id"]] = {
+                "progress": 0,
+                "total": 100,
+                "status": "starting",
+            }
+
+        def run(self, **kwargs):
+            self.file_handler.cancel_event = None
+
+    thread = ConversionThread(["/file.mp4"], "mp3", "/out", locale="German")
+    with patch("gui.qt_app.Controller", FakeController):
+        thread.start()
+        assert thread.wait(5000)
+
+    assert observed["locale"] == "German"
 
 
 def test_start_conversion_blocked_without_format(main_window, tmp_path):

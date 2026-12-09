@@ -284,7 +284,9 @@ def _run_export(qapp, job):
     events = []
 
     class FakeController:
-        def __init__(self, job_id=None, shared_progress_dict=None, is_web=False):
+        def __init__(
+            self, job_id=None, shared_progress_dict=None, is_web=False, locale=None
+        ):
             self.file_handler = SimpleNamespace(cancel_event=None)
             self.shared = shared_progress_dict
             self.job_id = job_id
@@ -537,6 +539,19 @@ def test_clip_properties_reflect_and_edit_selection(main_window):
     ev.out_spin.setValue(6.0)
     assert (clip.start, clip.in_point, clip.out_point) == (3.5, 2.0, 6.0)
     assert clip.length == 4.0
+
+
+def test_clip_in_point_at_source_end_keeps_out_within_source(main_window):
+    ev = main_window.edit_view
+    clip = ev.timeline.add_media(_media("/a.wav", 10.0), start=0, track=0)
+    ev.timeline.selected_ids = {clip.clip_id}
+    ev.timeline.selection_changed.emit()
+
+    ev.in_spin.setValue(10.0)
+
+    assert clip.in_point <= 10.0
+    assert clip.out_point <= 10.0
+    assert clip.out_point > clip.in_point
 
 
 def test_clip_properties_clean_when_nothing_selected(main_window):
@@ -1306,7 +1321,10 @@ def test_probe_duration_defaults_for_still_images():
     from gui.timeline import DEFAULT_IMAGE_DURATION, probe_duration
 
     with patch(
-        "gui.timeline.subprocess.run", return_value=SimpleNamespace(stdout="N/A\n")
+        "gui.timeline.subprocess.Popen",
+        return_value=SimpleNamespace(
+            communicate=lambda timeout=None: ("N/A\n", ""), poll=lambda: 0
+        ),
     ):
         assert probe_duration("/photo.png") == DEFAULT_IMAGE_DURATION
         assert probe_duration("/photo.jpg") == DEFAULT_IMAGE_DURATION
@@ -1322,7 +1340,10 @@ def test_render_timeline_keeps_still_image(tmp_path):
     image_path = tmp_path / "photo.png"
     image_path.write_bytes(b"\x89PNG\r\n\x1a\n")
     with patch(
-        "gui.timeline.subprocess.run", return_value=SimpleNamespace(stdout="N/A\n")
+        "gui.timeline.subprocess.Popen",
+        return_value=SimpleNamespace(
+            communicate=lambda timeout=None: ("N/A\n", ""), poll=lambda: 0
+        ),
     ):
         duration = probe_duration(str(image_path))
     assert duration == 5.0
@@ -1393,7 +1414,9 @@ def test_export_disables_and_restores_editing_controls(main_window, qapp, tmp_pa
     runs = []
 
     class FakeController:
-        def __init__(self, job_id=None, shared_progress_dict=None, is_web=False):
+        def __init__(
+            self, job_id=None, shared_progress_dict=None, is_web=False, locale=None
+        ):
             self.file_handler = SimpleNamespace(cancel_event=None)
             self.shared = shared_progress_dict
             self.job_id = job_id
@@ -1476,7 +1499,9 @@ def test_progress_bar_only_visible_during_render(main_window, qapp, tmp_path):
     assert ev.status_label.isHidden()
 
     class FakeController:
-        def __init__(self, job_id=None, shared_progress_dict=None, is_web=False):
+        def __init__(
+            self, job_id=None, shared_progress_dict=None, is_web=False, locale=None
+        ):
             self.file_handler = SimpleNamespace(cancel_event=None)
             self.shared = shared_progress_dict
             self.job_id = job_id
@@ -1873,15 +1898,17 @@ def test_thumbnail_worker_samples_movie_frames():
     from PyQt6.QtGui import QColor, QImage
     from gui.timeline import ThumbnailWorker
 
-    def fake_run(command, **kwargs):
+    def fake_popen(command, **kwargs):
         pattern = command[-1]
         for index in range(1, 5):
             image = QImage(16, 9, QImage.Format.Format_RGB32)
             image.fill(QColor(10 * index, 0, 0))
             assert image.save(pattern % index)
-        return SimpleNamespace(returncode=0)
+        return SimpleNamespace(
+            communicate=lambda timeout=None: (b"", b""), poll=lambda: 0
+        )
 
-    with patch("gui.timeline.subprocess.run", side_effect=fake_run):
+    with patch("gui.timeline.subprocess.Popen", side_effect=fake_popen):
         images = ThumbnailWorker()._compute("/movie.mp4", 12.0)
     assert len(images) == 4
     assert all(not image.isNull() for image in images)

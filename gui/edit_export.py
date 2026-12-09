@@ -457,11 +457,15 @@ class EditExportThread(QThread):
             steps, _ = build_steps(self.job, temp_dir)
             total_steps = max(1, len(steps))
             outputs_before = self._files(self.job["output_dir"])
-            controller = Controller(
-                job_id=self.job_id,
-                shared_progress_dict=self.shared_progress,
-                is_web=False,
-            )
+            controller_kwargs = {
+                "job_id": self.job_id,
+                "shared_progress_dict": self.shared_progress,
+                "is_web": False,
+            }
+            locale = self.job.get("locale")
+            if locale is not None:
+                controller_kwargs["locale"] = locale
+            controller = Controller(**controller_kwargs)
             controller.file_handler.cancel_event = self._cancel_event
             collected_files: dict[int, list[str]] = {}
             done_steps = 0

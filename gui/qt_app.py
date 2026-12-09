@@ -83,10 +83,6 @@ GENERIC_STATUS_TOKENS = {
 
 
 def get_gui_system_locale():
-    # Qt reads OS display language directly
-    # (Windows Settings, Linux desktop session),
-    # (more reliable at GUI startup than Python's locale),
-    # fallback to the stdlib/env detection otherwise
     try:
         qname = QLocale.system().name()
         if qname:
@@ -106,14 +102,10 @@ def get_gui_system_locale():
 
 
 class UpdateCheckBridge(QObject):
-    # Bridges results of the background update check onto the GUI thread.
     update_available = pyqtSignal(str)
 
 
 def start_update_check(bridge) -> None:
-    # Daemonized on purpose: the check never delays startup and quitting the
-    # app while a slow request is in flight cannot crash teardown (a running
-    # QThread destroyed at exit would abort the process).
     def job():
         latest = check_for_update()
         if latest:
@@ -144,6 +136,7 @@ class ConversionThread(QThread):
         split=None,
         preserve_meta=False,
         strip_meta=False,
+        locale=None,
     ):
         super().__init__()
         self.input_files = input_files
@@ -160,6 +153,7 @@ class ConversionThread(QThread):
         self.split = split
         self.preserve_meta = preserve_meta
         self.strip_meta = strip_meta
+        self.locale = locale
         self.job_id = uuid.uuid4().hex[:8]
         self.shared_progress = {}
         self._cancelled = False
@@ -180,11 +174,14 @@ class ConversionThread(QThread):
                 }
             )
 
-            controller = Controller(
-                job_id=self.job_id,
-                shared_progress_dict=self.shared_progress,
-                is_web=True,
-            )
+            controller_kwargs = {
+                "job_id": self.job_id,
+                "shared_progress_dict": self.shared_progress,
+                "is_web": True,
+            }
+            if self.locale is not None:
+                controller_kwargs["locale"] = self.locale
+            controller = Controller(**controller_kwargs)
             controller.file_handler.cancel_event = self._cancel_event
 
             total_files = (
@@ -398,18 +395,28 @@ class MainWindow(QMainWindow):
             formats[cat_name] = sorted(list(mapping.keys()))
         return formats
 
-    @staticmethod
-    def _expand_paths(paths):
+    def _expand_paths(self, paths):
         files_to_add = []
+        recursive = self.recursive_check.isChecked()
         for path in paths:
             if not path:
                 continue
             if os.path.isfile(path):
                 files_to_add.append(path)
             elif os.path.isdir(path):
-                for root, _, files in os.walk(path):
-                    for file in files:
-                        files_to_add.append(os.path.join(root, file))
+                if recursive:
+                    for root, _, files in os.walk(path):
+                        for file in files:
+                            files_to_add.append(os.path.join(root, file))
+                else:
+                    try:
+                        names = os.listdir(path)
+                    except OSError:
+                        names = []
+                    for name in names:
+                        full_path = os.path.join(path, name)
+                        if os.path.isfile(full_path):
+                            files_to_add.append(full_path)
         return files_to_add
 
     def dragEnterEvent(self, event):
@@ -957,11 +964,7 @@ class MainWindow(QMainWindow):
         if folder:
             self.last_dir = folder
             self._persist_settings()
-            files = []
-            for root, _, names in os.walk(folder):
-                for name in names:
-                    files.append(os.path.join(root, name))
-            self.add_files_batch(files)
+            self.add_files_batch(self._expand_paths([folder]))
 
     def remove_selected(self):
         if self._edit_active():
@@ -1109,6 +1112,8 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _is_valid_split_pattern(pattern, total_pages=None):
+        if total_pages is not None and total_pages <= 0:
+            return False
         if total_pages is None:
             numbers = [int(token) for token in re.findall(r"\d+", pattern)]
             total_pages = max(numbers, default=1)
@@ -1119,18 +1124,21 @@ class MainWindow(QMainWindow):
         pdf_files = [
             path for path in input_files if Path(path).suffix.lower() == ".pdf"
         ]
-        if len(pdf_files) != 1:
+        if not pdf_files:
             return None
-        try:
-            import pymupdf as pypdf
-
-            document = pypdf.open(pdf_files[0])
+        counts = []
+        for pdf_file in pdf_files:
             try:
-                return len(document)
-            finally:
-                document.close()
-        except Exception:
-            return None
+                import pymupdf as pypdf
+
+                document = pypdf.open(pdf_file)
+                try:
+                    counts.append(len(document))
+                finally:
+                    document.close()
+            except Exception:
+                return 0
+        return min(counts) if counts else None
 
     def start_conversion(self):
         if self._edit_active():
@@ -1290,6 +1298,7 @@ class MainWindow(QMainWindow):
             split=run_split,
             preserve_meta=self.metadata_combo.currentData() == "preserve",
             strip_meta=self.metadata_combo.currentData() == "strip",
+            locale=self.locale,
         )
         self.current_thread.progress_updated.connect(self.update_progress)
         self.current_thread.conversion_finished.connect(self.conversion_completed)
