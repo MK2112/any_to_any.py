@@ -833,7 +833,11 @@ class MovieConverter:
                 variant_playlist = "#EXTM3U\n"
                 cmd = ["ffmpeg", "-y", "-i", input_file]
 
-                for i, (resolution, v_bitrate, a_bitrate) in enumerate(renditions):
+                for i, (
+                    rendition_resolution,
+                    v_bitrate,
+                    a_bitrate,
+                ) in enumerate(renditions):
                     if not os.path.exists(
                         os.path.join(current_out_dir, f"{renditions[i][0]}")
                     ):
@@ -842,9 +846,9 @@ class MovieConverter:
                             exist_ok=True,
                         )
                     self.event_logger.info(
-                        f"[>] {lang.get_translation('get_hls', self.locale)} {self.file_handler.join_back(movie_path_set)}: {resolution} at {v_bitrate} video, {a_bitrate} audio"
+                        f"[>] {lang.get_translation('get_hls', self.locale)} {self.file_handler.join_back(movie_path_set)}: {rendition_resolution} at {v_bitrate} video, {a_bitrate} audio"
                     )
-                    width, height = resolution.split("x")
+                    width, height = rendition_resolution.split("x")
                     stream = [
                         "-map",
                         "0:v:0",
@@ -875,7 +879,7 @@ class MovieConverter:
                         ),
                     ]
                     cmd += stream
-                    variant_playlist += f"#EXT-X-STREAM-INF:BANDWIDTH={(int(v_bitrate[:-1]) + int(a_bitrate[:-1])) * 1000},RESOLUTION={resolution}\n{resolution}/{resolution}.m3u8\n"
+                    variant_playlist += f"#EXT-X-STREAM-INF:BANDWIDTH={(int(v_bitrate[:-1]) + int(a_bitrate[:-1])) * 1000},RESOLUTION={rendition_resolution}\n{rendition_resolution}/{rendition_resolution}.m3u8\n"
                 self.event_logger.info(
                     f"[>] {lang.get_translation('get_hls_master', self.locale)} {self.file_handler.join_back(movie_path_set)}"
                 )
@@ -889,11 +893,11 @@ class MovieConverter:
                         movie_path_set, master_playlist_path, delete
                     )
                 except Exception as e:
-                    end_with_msg(
-                        self.event_logger,
-                        None,
-                        f"{lang.get_translation('get_hls_fail', self.locale)} {e}",
+                    self.file_handler.check_cancelled()
+                    self.event_logger.error(
+                        f"{lang.get_translation('get_hls_fail', self.locale)} {e}"
                     )
+                    continue
             elif protocol[0] == "dash":
                 self.event_logger.info(
                     f"[>] {lang.get_translation('create_dash', self.locale)} {self.file_handler.join_back(movie_path_set)}"
@@ -921,7 +925,9 @@ class MovieConverter:
                     cmd += ["-vf", scale_filter]
                 cmd += [
                     "-map",
-                    "0",
+                    "0:v:0",
+                    "-map",
+                    "0:a?",
                     "-b:v",
                     "1500k",
                     "-c:v",
@@ -954,11 +960,11 @@ class MovieConverter:
                     self._run_command(cmd)
                     self.file_handler.post_process(movie_path_set, out_path, delete)
                 except Exception as e:
-                    end_with_msg(
-                        self.event_logger,
-                        None,
-                        f"{lang.get_translation('dash_fail', self.locale)} {e}",
+                    self.file_handler.check_cancelled()
+                    self.event_logger.error(
+                        f"{lang.get_translation('dash_fail', self.locale)} {e}"
                     )
+                    continue
 
     def _run_command(self, command: list, timeout: int = None) -> None:
         if timeout is None:
