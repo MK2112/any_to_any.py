@@ -249,7 +249,7 @@ class Controller:
                 "3g2": ["libx264", self._RES_SD],
                 "asf": ["wmv2", self._RES_HD],
                 "vob": ["mpeg2video", self._RES_SD],
-                "ts": ["hevc", self._RES_ALL],
+                "ts": ["libx265", self._RES_ALL],
                 "raw": ["rawvideo", self._RES_ALL],
                 "mpg": ["mpeg2video", self._RES_HD],
                 "mxf": ["mpeg2video", self._RES_ALL],
@@ -1272,17 +1272,21 @@ class Controller:
                     for audio_path_set in file_paths[Category.AUDIO]
                 ]
             )
-            audio_format = format if format is not None else "mp3"
-            audio_out_path = _concat_out_path(f"concatenated_audio.{audio_format}")
-            concat_audio.write_audiofile(
-                audio_out_path,
-                codec=self._supported_formats[Category.AUDIO][audio_format],
-                bitrate=self._audio_bitrate(audio_format, self.quality)
-                if self.quality is not None
-                else getattr(concat_audio, "bitrate", "192k"),
-                logger=self.prog_logger,
-            )
-            concat_audio.close()
+            try:
+                audio_format = format if format is not None else "mp3"
+                audio_out_path = _concat_out_path(
+                    f"concatenated_audio.{audio_format}"
+                )
+                concat_audio.write_audiofile(
+                    audio_out_path,
+                    codec=self._supported_formats[Category.AUDIO][audio_format],
+                    bitrate=self._audio_bitrate(audio_format, self.quality)
+                    if self.quality is not None
+                    else getattr(concat_audio, "bitrate", "192k"),
+                    logger=self.prog_logger,
+                )
+            finally:
+                concat_audio.close()
             concat_audios = list(file_paths[Category.AUDIO])
 
         # Concat movie files
@@ -1300,15 +1304,19 @@ class Controller:
                 ],
                 method="compose",
             )
-            video_format = format if format is not None else "mp4"
-            video_out_path = _concat_out_path(f"concatenated_video.{video_format}")
-            concat_vid.write_videofile(
-                video_out_path,
-                fps=effective_fps(concat_vid.fps, self.framerate),
-                codec=self._supported_formats[Category.MOVIE][video_format][0],
-                logger=self.prog_logger,
-            )
-            concat_vid.close()
+            try:
+                video_format = format if format is not None else "mp4"
+                video_out_path = _concat_out_path(
+                    f"concatenated_video.{video_format}"
+                )
+                concat_vid.write_videofile(
+                    video_out_path,
+                    fps=effective_fps(concat_vid.fps, self.framerate),
+                    codec=self._supported_formats[Category.MOVIE][video_format][0],
+                    logger=self.prog_logger,
+                )
+            finally:
+                concat_vid.close()
             concat_movies = list(file_paths[Category.MOVIE])
 
         if file_paths[Category.IMAGE] and (format is None or format == "gif"):
@@ -1323,10 +1331,12 @@ class Controller:
                 ],
                 method="compose",
             )
-            concatenated_image.write_gif(
-                gif_out_path, fps=gif_fps, logger=self.prog_logger
-            )
-            concatenated_image.close()  # Added for consistency
+            try:
+                concatenated_image.write_gif(
+                    gif_out_path, fps=gif_fps, logger=self.prog_logger
+                )
+            finally:
+                concatenated_image.close()
             concat_images = list(file_paths[Category.IMAGE])
 
         if file_paths[Category.DOCUMENT] and (
@@ -1485,6 +1495,13 @@ class Controller:
                     if os.path.isfile(self.file_handler.join_back(candidate)):
                         audio_fit = candidate
                         break
+
+            if (
+                audio_fit is None
+                and total_movies == 1
+                and len(file_paths[Category.AUDIO]) == 1
+            ):
+                audio_fit = file_paths[Category.AUDIO][0]
 
             if audio_fit is not None:
                 found_audio = True

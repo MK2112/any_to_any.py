@@ -7,6 +7,7 @@ import pptx
 import shutil
 import mammoth
 import platform
+import textwrap
 import subprocess
 import pymupdf as pypdf
 import utils.language_support as lang
@@ -213,6 +214,20 @@ class DocumentConverter:
         html_mode = any(ord(char) > 0xFF for char in text_content)
         line_pitch = 14.4 if html_mode else 16.5  # measured at ~12 pt
         lines = text_content.splitlines() or [""]
+        if not html_mode:
+            lines = [
+                wrapped
+                for line in lines
+                for wrapped in (
+                    textwrap.wrap(
+                        line,
+                        width=80,
+                        break_long_words=True,
+                        break_on_hyphens=False,
+                    )
+                    or [""]
+                )
+            ]
 
         page = doc.new_page()
         pos = 0
@@ -242,6 +257,17 @@ class DocumentConverter:
             if pos < len(lines):
                 page = doc.new_page()
 
+    @staticmethod
+    def _image_pixmap(path: str):
+        try:
+            return pypdf.Pixmap(path)
+        except Exception:
+            with Image.open(path) as source:
+                rgb = source.convert("RGB")
+                return pypdf.Pixmap(
+                    pypdf.csRGB, rgb.width, rgb.height, rgb.tobytes(), 0
+                )
+
     def to_pdf(self, output: str, file_paths: dict, format: str, delete: bool) -> None:
         # Convert GIFs to Frames using to_frames
         # Produces a folder with gif frame for each gif
@@ -252,7 +278,9 @@ class DocumentConverter:
             if image_path_set[2] != "gif":
                 doc = None
                 try:
-                    img = pypdf.Pixmap(self.file_handler.join_back(image_path_set))
+                    img = self._image_pixmap(
+                        self.file_handler.join_back(image_path_set)
+                    )
                     rect = pypdf.Rect(0, 0, img.width, img.height)
                     doc = pypdf.open()
                     page = doc.new_page(width=rect.width, height=rect.height)
@@ -354,7 +382,7 @@ class DocumentConverter:
                         total_frames,
                     )
                     h, w = frame.shape[:2]
-                    pix = pypdf.Pixmap(pypdf.csRGB, w, h, frame.tobytes(), stride=w * 3)
+                    pix = pypdf.Pixmap(pypdf.csRGB, w, h, frame.tobytes(), 0)
                     rect = pypdf.Rect(0, 0, w, h)
                     page = doc.new_page(width=rect.width, height=rect.height)
                     page.insert_image(rect, pixmap=pix)
@@ -493,6 +521,7 @@ class DocumentConverter:
                 subprocess.run(
                     [
                         "ffmpeg",
+                        "-y",
                         "-i",
                         input_path,
                         "-map",
@@ -519,7 +548,17 @@ class DocumentConverter:
                         f"[!] {lang.get_translation('extract_subtitles_alt', self.locale)}"
                     )
                     subprocess.run(
-                        ["ffmpeg", "-i", input_path, "-c:s", format, out_path],
+                        [
+                            "ffmpeg",
+                            "-y",
+                            "-i",
+                            input_path,
+                            "-map",
+                            "0:s?",
+                            "-c:s",
+                            format,
+                            out_path,
+                        ],
                         capture_output=True,
                         text=True,
                         timeout=300,
@@ -662,26 +701,29 @@ class DocumentConverter:
             )
 
             container = _new_container()
-            fps = effective_fps(clip.fps, default=24)
-            total_frames = max(1, int(clip.duration * fps))
-            for idx, frame in tqdm(enumerate(clip.iter_frames(fps=fps, dtype="uint8"))):
-                self.prog_logger.update_shared(
-                    f"{movie_path_set[1]} ({idx + 1}/{total_frames})",
-                    idx + 1,
-                    total_frames,
-                )
-                buf = io.BytesIO()
-                Image.fromarray(frame).save(buf, format="PNG")
-                buf.seek(0)
-                page = _add_page(container)
-                _place_img(page, buf, full_page=format == "pptx")
-                if format == "docx":
-                    page.add_paragraph(f"Frame: {idx}")
-                    page.add_page_break()
-                buf.close()
-
-            clip.close()
-            container.save(out_path)
+            try:
+                fps = effective_fps(clip.fps, default=24)
+                total_frames = max(1, int(clip.duration * fps))
+                for idx, frame in tqdm(
+                    enumerate(clip.iter_frames(fps=fps, dtype="uint8"))
+                ):
+                    self.prog_logger.update_shared(
+                        f"{movie_path_set[1]} ({idx + 1}/{total_frames})",
+                        idx + 1,
+                        total_frames,
+                    )
+                    buf = io.BytesIO()
+                    Image.fromarray(frame).save(buf, format="PNG")
+                    buf.seek(0)
+                    page = _add_page(container)
+                    _place_img(page, buf, full_page=format == "pptx")
+                    if format == "docx":
+                        page.add_paragraph(f"Frame: {idx}")
+                        page.add_page_break()
+                    buf.close()
+                container.save(out_path)
+            finally:
+                clip.close()
             self.file_handler.post_process(movie_path_set, out_path, delete)
 
         if format == "docx":
@@ -728,14 +770,21 @@ class DocumentConverter:
                                 with open(slide_img_path, "wb") as f:
                                     f.write(img.blob)
                                 doc.add_paragraph(f"Slide {slide.slide_id} Image:")
-                                doc.add_picture(
-                                    slide_img_path, width=docx.shared.Inches(5)
-                                )
                                 try:
-                                    os.remove(slide_img_path)
-                                    self.file_handler.release_claim(slide_img_path)
-                                except OSError:
-                                    pass
+                                    doc.add_picture(
+                                        slide_img_path, width=docx.shared.Inches(5)
+                                    )
+                                except Exception as e:
+                                    self.event_logger.info(
+                                        f"[!] {lang.get_translation('error', self.locale)}: "
+                                        f"{slide_img_path} - {e}"
+                                    )
+                                finally:
+                                    try:
+                                        os.remove(slide_img_path)
+                                        self.file_handler.release_claim(slide_img_path)
+                                    except OSError:
+                                        pass
                             if hasattr(shape, "text"):
                                 if shape.text != "":
                                     doc.add_paragraph(
@@ -744,43 +793,55 @@ class DocumentConverter:
                         doc.add_page_break()
                 elif document_path_set[2] == "pdf":
                     pdf = pypdf.open(self.file_handler.join_back(document_path_set))
-                    total_pages = len(pdf)
-                    for pnum in tqdm(range(total_pages)):
-                        self.prog_logger.update_shared(
-                            f"{document_path_set[1]} ({pnum + 1}/{total_pages})",
-                            pnum + 1,
-                            total_pages,
-                        )
-                        page = pdf.load_page(pnum)
-                        txt = page.get_text().strip()
-                        if txt:
-                            doc.add_paragraph(f"Page {pnum + 1} Text:")
-                            for line in txt.splitlines():
-                                doc.add_paragraph(line)
-                        imgs = page.get_images(full=True)
-                        if imgs:
-                            doc.add_paragraph(f"Page {pnum + 1} Images:")
-                        for i, img in enumerate(imgs):
-                            xref = img[0]
-                            pix = pdf.extract_image(xref)
-                            img_bytes, img_ext = pix["image"], pix["ext"]
-                            tmp_img = self.file_handler._resolve_output_file_conflict(
-                                os.path.abspath(
-                                    os.path.join(
-                                        output,
-                                        f"{document_path_set[1]}-page{pnum + 1}-{i}.{img_ext}",
+                    try:
+                        total_pages = len(pdf)
+                        for pnum in tqdm(range(total_pages)):
+                            self.prog_logger.update_shared(
+                                f"{document_path_set[1]} ({pnum + 1}/{total_pages})",
+                                pnum + 1,
+                                total_pages,
+                            )
+                            page = pdf.load_page(pnum)
+                            txt = page.get_text().strip()
+                            if txt:
+                                doc.add_paragraph(f"Page {pnum + 1} Text:")
+                                for line in txt.splitlines():
+                                    doc.add_paragraph(line)
+                            imgs = page.get_images(full=True)
+                            if imgs:
+                                doc.add_paragraph(f"Page {pnum + 1} Images:")
+                            for i, img in enumerate(imgs):
+                                xref = img[0]
+                                pix = pdf.extract_image(xref)
+                                img_bytes, img_ext = pix["image"], pix["ext"]
+                                tmp_img = self.file_handler._resolve_output_file_conflict(
+                                    os.path.abspath(
+                                        os.path.join(
+                                            output,
+                                            f"{document_path_set[1]}-page{pnum + 1}-{i}.{img_ext}",
+                                        )
                                     )
                                 )
-                            )
-                            with open(tmp_img, "wb") as f:
-                                f.write(img_bytes)
-                            doc.add_picture(tmp_img, width=docx.shared.Inches(5))
-                            try:
-                                os.remove(tmp_img)
-                                self.file_handler.release_claim(tmp_img)
-                            except OSError:
-                                pass
-                        doc.add_page_break()
+                                with open(tmp_img, "wb") as f:
+                                    f.write(img_bytes)
+                                try:
+                                    doc.add_picture(
+                                        tmp_img, width=docx.shared.Inches(5)
+                                    )
+                                except Exception as e:
+                                    self.event_logger.info(
+                                        f"[!] {lang.get_translation('error', self.locale)}: "
+                                        f"{tmp_img} - {e}"
+                                    )
+                                finally:
+                                    try:
+                                        os.remove(tmp_img)
+                                        self.file_handler.release_claim(tmp_img)
+                                    except OSError:
+                                        pass
+                            doc.add_page_break()
+                    finally:
+                        pdf.close()
                 elif document_path_set[2] in ("srt", "md"):
                     try:
                         with open(
@@ -821,21 +882,22 @@ class DocumentConverter:
                     )
                     continue
                 container = pptx.Presentation()
-                slide = container.slides.add_slide(container.slide_layouts[6])
-                text_frame = slide.shapes.add_textbox(
-                    Inches(0.5),
-                    Inches(0.5),
-                    container.slide_width - Inches(1),
-                    container.slide_height - Inches(1),
-                ).text_frame
-                text_frame.word_wrap = True
-                for index, line in enumerate(lines):
-                    paragraph = (
-                        text_frame.paragraphs[0]
-                        if index == 0
-                        else text_frame.add_paragraph()
-                    )
-                    paragraph.text = line
+                for start in range(0, len(lines), 30):
+                    slide = container.slides.add_slide(container.slide_layouts[6])
+                    text_frame = slide.shapes.add_textbox(
+                        Inches(0.5),
+                        Inches(0.5),
+                        container.slide_width - Inches(1),
+                        container.slide_height - Inches(1),
+                    ).text_frame
+                    text_frame.word_wrap = True
+                    for index, line in enumerate(lines[start : start + 30]):
+                        paragraph = (
+                            text_frame.paragraphs[0]
+                            if index == 0
+                            else text_frame.add_paragraph()
+                        )
+                        paragraph.text = line
                 out_path = self.file_handler._resolve_output_file_conflict(
                     os.path.abspath(
                         os.path.join(output, f"{document_path_set[1]}.{format}")
@@ -889,23 +951,27 @@ class DocumentConverter:
 
         os.makedirs(output, exist_ok=True)
         split_outputs = []
-        for i, (start, end) in enumerate(parsed_ranges):
-            new_pdf = pypdf.open()
-            new_pdf.insert_pdf(pdf, from_page=start - 1, to_page=end - 1)
-            if len(parsed_ranges) == 1:
-                out_filename = f"{doc_path_set[1]}_{start}-{end}.{format}"
-            else:
-                out_filename = f"{doc_path_set[1]}_split_{i + 1}_{start}-{end}.{format}"
-            out_path = self.file_handler._resolve_output_file_conflict(
-                os.path.abspath(os.path.join(output, out_filename))
-            )
-            new_pdf.save(out_path)
-            new_pdf.close()
-            split_outputs.append(out_path)
-            self.event_logger.info(
-                f"[>] {lang.get_translation('split_produced', self.locale)}: {out_path}"
-            )
-        pdf.close()
+        try:
+            for i, (start, end) in enumerate(parsed_ranges):
+                new_pdf = pypdf.open()
+                try:
+                    new_pdf.insert_pdf(pdf, from_page=start - 1, to_page=end - 1)
+                    if len(parsed_ranges) == 1:
+                        out_filename = f"{doc_path_set[1]}_{start}-{end}.{format}"
+                    else:
+                        out_filename = f"{doc_path_set[1]}_split_{i + 1}_{start}-{end}.{format}"
+                    out_path = self.file_handler._resolve_output_file_conflict(
+                        os.path.abspath(os.path.join(output, out_filename))
+                    )
+                    new_pdf.save(out_path)
+                finally:
+                    new_pdf.close()
+                split_outputs.append(out_path)
+                self.event_logger.info(
+                    f"[>] {lang.get_translation('split_produced', self.locale)}: {out_path}"
+                )
+        finally:
+            pdf.close()
         for i, split_path in enumerate(split_outputs):
             self.file_handler.post_process(
                 doc_path_set, split_path, delete, show_status=(i == 0)

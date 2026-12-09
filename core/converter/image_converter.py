@@ -145,7 +145,7 @@ def office_to_frames(
                     prog_logger.update_shared(
                         f"{doc_path_set[1]} ({i + 1}/{len(rels)})", i + 1, len(rels)
                     )
-                if "image" in rel.reltype:
+                if "image" in rel.reltype and not rel.is_external:
                     img_bytes = rel.target_part.blob
                     out_path = os.path.join(out_dir, f"{doc_path_set[1]}-{i}.{format}")
                     _write_office_frame(img_bytes, out_path, format)
