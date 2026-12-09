@@ -2,6 +2,7 @@ import os
 import sys
 import docx
 import pptx
+import threading
 import pymupdf as pypdf
 import utils.language_support as lang
 
@@ -10,8 +11,8 @@ from tqdm import tqdm
 from io import BytesIO
 from moviepy import VideoFileClip
 from utils.category import Category
-from core.utils.file_handler import run_parallel, worker_count_for, effective_fps
 from core.utils.file_handler import safe_output_dir as _safe_out_dir
+from core.utils.file_handler import run_parallel, worker_count_for, effective_fps
 
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -194,18 +195,23 @@ def gif_to_frames(
         return {}
 
     created: dict = {}
+    created_lock = threading.Lock()
 
     def _extract_gif_frames(image_path_set: tuple):
-        base_dir = os.path.abspath(os.path.join(output, image_path_set[1]))
+        key = tuple(image_path_set)
+        base_dir = os.path.abspath(os.path.join(output, key[1]))
         out_dir = _safe_out_dir(base_dir)
         os.makedirs(out_dir, exist_ok=True)
-        created[image_path_set[1]] = out_dir
+        with created_lock:
+            created[key] = out_dir
+            created[key[1]] = out_dir
         clip = None
         try:
             clip = VideoFileClip(file_handler.join_back(image_path_set), audio=False)
-            total_frames = int(clip.duration * clip.fps)
+            fps = effective_fps(clip.fps, default=24)
+            total_frames = max(1, int((clip.duration or 0) * fps))
             num_digits = len(str(total_frames))
-            for i, frame in enumerate(clip.iter_frames(fps=clip.fps, dtype="uint8")):
+            for i, frame in enumerate(clip.iter_frames(fps=fps, dtype="uint8")):
                 Image.fromarray(frame).convert("RGB").save(
                     os.path.join(
                         out_dir, f"{image_path_set[1]}-{i:0{num_digits}d}.{format}"
@@ -231,12 +237,39 @@ def _save_clip_frames(
 ) -> str | None:
     # Return path of last frame written, or None for a clip without frames
     os.makedirs(out_dir, exist_ok=True)
-    num_digits = len(str(int(clip.duration * clip.fps)))
+    fps = effective_fps(clip.fps, default=24)
+    num_digits = len(str(max(1, int((clip.duration or 0) * fps))))
     last_frame = None
-    for i, frame in enumerate(clip.iter_frames(fps=clip.fps, dtype="uint8")):
+    for i, frame in enumerate(clip.iter_frames(fps=fps, dtype="uint8")):
         last_frame = os.path.join(out_dir, f"{base_name}-{i:0{num_digits}d}.{fmt}")
         Image.fromarray(frame).convert("RGB").save(last_frame, format=_save_format(fmt))
     return last_frame
+
+
+def _normalize_gif_frames(images: list) -> list:
+    if len(images) < 2:
+        return images
+    canvas_size = (
+        max(img.width for img in images),
+        max(img.height for img in images),
+    )
+    if all(img.size == canvas_size for img in images):
+        return images
+    normalized = []
+    for img in images:
+        if img.size == canvas_size:
+            normalized.append(img)
+            continue
+        canvas = Image.new("RGB", canvas_size, (0, 0, 0))
+        canvas.paste(
+            img,
+            (
+                (canvas_size[0] - img.width) // 2,
+                (canvas_size[1] - img.height) // 2,
+            ),
+        )
+        normalized.append(canvas)
+    return normalized
 
 
 class ImageConverter:
@@ -277,10 +310,10 @@ class ImageConverter:
                     continue
 
                 if image_path_set[2] == "gif":
-                    # gif_to_frames already extracted the frames; report the
-                    # last frame (and delete the source when requested)
-                    frame_dir = gif_frames.get(
-                        image_path_set[1], os.path.join(output, image_path_set[1])
+                    frame_dir = (
+                        gif_frames.get(tuple(image_path_set))
+                        or gif_frames.get(image_path_set[1])
+                        or os.path.join(output, image_path_set[1])
                     )
                     try:
                         last_frame = max(os.listdir(frame_dir), default=None)
@@ -765,6 +798,7 @@ class ImageConverter:
                 progress_bar.close()
 
             if images:
+                images = _normalize_gif_frames(images)
                 output_path = self.file_handler._resolve_output_file_conflict(
                     os.path.abspath(os.path.join(output, f"merged.{format}"))
                 )
@@ -860,6 +894,7 @@ class ImageConverter:
                     img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                     images.append(img)
                 if images:
+                    images = _normalize_gif_frames(images)
                     images[0].save(
                         gif_path,
                         save_all=True,
@@ -909,6 +944,7 @@ class ImageConverter:
                                 img = Image.open(BytesIO(img_bytes))
                                 images.append(img.convert("RGB"))
                 if images:
+                    images = _normalize_gif_frames(images)
                     images[0].save(
                         gif_path,
                         save_all=True,
