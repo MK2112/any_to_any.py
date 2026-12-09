@@ -161,17 +161,13 @@ class ProgLogger(ProgressBarLogger):
                                     "time_remaining": time_remaining,
                                 }
                             )
-
-                            # Force progress update by modifying the dictionary in-place
-                            # This helps with thread safety and ensures the update is visible
                             self.shared_progress_dict[self.job_id] = dict(
                                 self.shared_progress_dict[self.job_id]
                             )
 
-        # Handle bar completion
         if value >= total and self.tqdm_bar:
             self.tqdm_bar.close()
-            elapsed_snapshot = self.start_time  # Capture elapsed time before resetting
+            elapsed_snapshot = self.start_time
             self.tqdm_bar, self.start_time, self.last_print_time = None, None, None
             if (
                 not self.is_web
@@ -204,16 +200,33 @@ class ProgLogger(ProgressBarLogger):
                         )
 
     def update_shared(self, status: str, progress=None, total=None) -> None:
-        if not (self.job_id and self.shared_progress_dict):
+        if self.job_id is None or self.shared_progress_dict is None:
             return
         update = {"status": status, "last_updated": time.time()}
-        if progress is not None:
-            update["progress"] = progress
-        if total is not None:
-            update["total"] = total
         with self._lock:
-            if self.job_id in self.shared_progress_dict:
-                self.shared_progress_dict[self.job_id].update(update)
+            record = self.shared_progress_dict.get(self.job_id)
+            if record is None:
+                return
+            if progress is not None:
+                if total and total > 0:
+                    try:
+                        total_files = max(1, int(record.get("total_files", 1)))
+                    except (TypeError, ValueError):
+                        total_files = 1
+                    total_units = total_files * 100
+                    file_percent = max(0, min(int(progress / total * 100), 100))
+                    cumulative = min(
+                        self.completed_files * 100 + file_percent, total_units
+                    )
+                    update["progress"] = cumulative
+                    update["total"] = total_units
+                    update["completed_files"] = self.completed_files
+                    update["progress_percent"] = min(
+                        int(cumulative / total_units * 100), 99
+                    )
+                else:
+                    update["progress"] = progress
+            record.update(update)
 
     def set_error(self, error_msg):
         if self.job_id and self.shared_progress_dict is not None:
