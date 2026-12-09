@@ -49,6 +49,11 @@ _FALLBACK_CODECS = {
     "mpg": "mpeg2video",
 }
 
+# Formats whose FFmpeg muxer is not inferred from the extension
+_EXTRA_FFMPEG_PARAMS = {
+    "raw": ["-f", "rawvideo"],
+}
+
 _VIDEO_CRF = {"low": "32", "medium": "23", "high": "18"}
 _CRF_CODECS = frozenset(
     ("libx264", "libx265", "libvpx", "libvpx-vp9", "libaom-av1", "hevc")
@@ -236,7 +241,8 @@ class MovieConverter:
                     fps=effective_fps(clip.fps, framerate),
                     audio=False,
                     ffmpeg_params=_merge_ffmpeg_params(
-                        None, _quality_ffmpeg_params(codec, quality)
+                        _EXTRA_FFMPEG_PARAMS.get(format),
+                        _quality_ffmpeg_params(codec, quality),
                     ),
                     logger=self.prog_logger,
                 )
@@ -296,7 +302,8 @@ class MovieConverter:
                 fps=24 if framerate is None else framerate,
                 codec=codec,
                 ffmpeg_params=_merge_ffmpeg_params(
-                    None, _quality_ffmpeg_params(codec, quality)
+                    _EXTRA_FFMPEG_PARAMS.get(format),
+                    _quality_ffmpeg_params(codec, quality),
                 ),
                 logger=self.prog_logger,
             )
@@ -311,6 +318,7 @@ class MovieConverter:
         # Movie to different movie (parallel per file)
         def _movie_to_movie(movie_path_set: tuple):
             srt_path = self._paired_subtitles(movie_path_set) if burn_subs else None
+            format_params = _EXTRA_FFMPEG_PARAMS.get(format, [])
             if (
                 movie_path_set[2] == format
                 and not resolution
@@ -376,8 +384,9 @@ class MovieConverter:
                                 (
                                     ["-vf", _subtitles_filter(srt_path, start)]
                                     if srt_path is not None
-                                    else None
-                                ),
+                                    else []
+                                )
+                                + format_params,
                                 _quality_ffmpeg_params(codec, quality),
                             ),
                             logger=self.prog_logger,

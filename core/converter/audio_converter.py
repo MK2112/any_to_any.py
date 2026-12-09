@@ -17,6 +17,13 @@ from core.utils.time_ranges import (
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+_EXTRA_FFMPEG_PARAMS = {
+    "weba": ["-f", "webm"],   # weba has no default muxer
+    "mlp": ["-strict", "-2"],
+    "thd": ["-strict", "-2"],
+    "dts": ["-strict", "-2"],
+}
+
 
 class AudioConverter:
     def __init__(
@@ -49,15 +56,25 @@ class AudioConverter:
         )
 
     def _write_segment(self, audio, out_path, codec, bitrate, format) -> None:
+        if format == "g722":
+            fps = 16000
+        elif format == "weba":
+            fps = self.default_audio_fps
+        else:
+            fps = effective_fps(audio.fps, default=self.default_audio_fps)
+        extra = (
+            {"ffmpeg_params": _EXTRA_FFMPEG_PARAMS[format]}
+            if format in _EXTRA_FFMPEG_PARAMS
+            else {}
+        )
         try:
             audio.write_audiofile(
                 out_path,
                 codec=codec,
                 bitrate=bitrate,
-                fps=effective_fps(audio.fps, default=self.default_audio_fps)
-                if format != "g722"
-                else 16000,
+                fps=fps,
                 logger=self.prog_logger,
+                **extra,
             )
         except Exception:
             self.file_handler.check_cancelled()
@@ -71,6 +88,7 @@ class AudioConverter:
                 bitrate=bitrate,
                 fps=self.default_audio_fps if format != "g722" else 16000,
                 logger=self.prog_logger,
+                **extra,
             )
 
     def _segments_for(self, clip, trim, split_at):

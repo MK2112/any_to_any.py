@@ -1,9 +1,9 @@
-import importlib.util
-import platform
 import re
-import shutil
-import subprocess
 import sys
+import shutil
+import platform
+import subprocess
+import importlib.util
 
 from dataclasses import dataclass
 
@@ -14,6 +14,67 @@ from utils.category import Category
 _FFMPEG_PROBE_TIMEOUT = 20
 _FFMPEG_ENCODER_RE = re.compile(r"^\s*[VAS][FSXBD.]{5}\s+(\S+)")
 _FFMPEG_MUXER_RE = re.compile(r"^\s*[D ]?E\s+(\S+)(?:\s|$)")
+_FORMAT_MUXERS = {
+    # Audio
+    "mp2": "mp2",
+    "mp3": "mp3",
+    "flac": "flac",
+    "aac": "adts",
+    "aiff": "aiff",
+    "ogg": "ogg",
+    "oga": "oga",
+    "m4a": "ipod",
+    "ac3": "ac3",
+    "dts": "dts",
+    "weba": "webm",
+    "wma": "asf",
+    "mka": "matroska",
+    "wv": "wv",
+    "caf": "caf",
+    "tta": "tta",
+    "m4b": "ipod",
+    "eac3": "eac3",
+    "spx": "spx",
+    "au": "au",
+    "opus": "opus",
+    "m3u8": "hls",
+    "w64": "w64",
+    "mlp": "mlp",
+    "adts": "adts",
+    "sbc": "sbc",
+    "thd": "truehd",
+    "g722": "g722",
+    "ra": "rm",
+    "voc": "voc",
+    # Video
+    "webm": "webm",
+    "wtv": "wtv",
+    "apng": "apng",
+    "ivf": "ivf",
+    "mov": "mov",
+    "mkv": "matroska",
+    "avi": "avi",
+    "mp4": "mp4",
+    "wmv": "asf",
+    "flv": "flv",
+    "mjpeg": "mjpeg",
+    "m2ts": "mpegts",
+    "3gp": "3gp",
+    "3g2": "3g2",
+    "asf": "asf",
+    "vob": "svcd",
+    "ts": "mpegts",
+    "raw": "rawvideo",
+    "mpg": "mpeg",
+    "mxf": "mxf",
+    "drc": "dirac",
+    "swf": "swf",
+    "f4v": "f4v",
+    "m4v": "ipod",
+    "mts": "mpegts",
+    "m2v": "mpeg2video",
+    "yuv": "rawvideo",
+}
 
 _DOCUMENT_MODULES = (
     "pymupdf",
@@ -91,8 +152,20 @@ def parse_ffmpeg_muxers(output: str) -> frozenset:
     )
 
 
-def probe_ffmpeg() -> FFmpegCapabilities:
+def _ffmpeg_executable() -> str | None:
     executable = shutil.which("ffmpeg")
+    if executable is not None:
+        return executable
+    try:
+        import imageio_ffmpeg
+
+        return imageio_ffmpeg.get_ffmpeg_exe() or None
+    except Exception:
+        return None
+
+
+def probe_ffmpeg() -> FFmpegCapabilities:
+    executable = _ffmpeg_executable()
     if executable is None:
         return FFmpegCapabilities(False, error="ffmpeg executable not found")
 
@@ -162,12 +235,25 @@ def _image_writer_bundle():
         image_converter.pillow_heif is not None,
     )
 
+_ENCODER_ALIASES = {"dts": "dca", "hevc": "libx265"}
+
 
 def _encoder_capability(codec: str, ffmpeg: FFmpegCapabilities):
     if not ffmpeg.available:
         return False, ffmpeg.error or "ffmpeg executable not found"
-    if codec not in ffmpeg.encoders:
+    encoder = _ENCODER_ALIASES.get(codec, codec)
+    if encoder not in ffmpeg.encoders:
         return False, f"missing encoder: {codec}"
+    return True, None
+
+
+def _format_capability(name: str, codec: str, ffmpeg: FFmpegCapabilities):
+    available, reason = _encoder_capability(codec, ffmpeg)
+    if not available:
+        return False, reason
+    muxer = _FORMAT_MUXERS.get(name)
+    if muxer is not None and muxer not in ffmpeg.muxers:
+        return False, f"missing muxer: {muxer}"
     return True, None
 
 
@@ -283,12 +369,14 @@ def collect_format_capabilities(
             reason = None
             note = None
             if category == Category.AUDIO:
-                available, reason = _encoder_capability(info, ffmpeg)
+                available, reason = _format_capability(name, info, ffmpeg)
             elif category == Category.IMAGE:
                 available, reason = _image_capability(
                     name, save_format, save_formats, heif_available
                 )
-            elif category in (Category.MOVIE, Category.MOVIE_CODECS):
+            elif category == Category.MOVIE:
+                available, reason = _format_capability(name, info[0], ffmpeg)
+            elif category == Category.MOVIE_CODECS:
                 available, reason = _encoder_capability(info[0], ffmpeg)
             elif category == Category.DOCUMENT:
                 available, reason, note = _document_capability(
