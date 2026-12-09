@@ -54,7 +54,9 @@ class DocumentConverter:
                 if len(_ips) == 3 and _ips[2] == "gif":
                     try:
                         _base = os.path.join(output, _ips[1])
-                        pre_existing[_ips[1]] = bool(os.path.exists(_base))
+                        _exists = bool(os.path.exists(_base))
+                        pre_existing[tuple(_ips)] = _exists
+                        pre_existing[_ips[1]] = _exists
                     except Exception:
                         pass
         except Exception:
@@ -307,8 +309,11 @@ class DocumentConverter:
             elif image_path_set[2] == "gif":
                 # We suppose the gif was converted to frames and we have a folder of pngs
                 # All pngs shall be merged into one pdf
-                gif_frame_path = _gif_frame_dirs.get(
-                    image_path_set[1], os.path.join(output, image_path_set[1])
+                _gif_key = tuple(image_path_set)
+                gif_frame_path = (
+                    _gif_frame_dirs.get(_gif_key)
+                    or _gif_frame_dirs.get(image_path_set[1])
+                    or os.path.join(output, image_path_set[1])
                 )
                 pdf_path = self.file_handler._resolve_output_file_conflict(
                     os.path.abspath(
@@ -343,8 +348,11 @@ class DocumentConverter:
                     gif_frame_path,
                     image_path_set[1],
                     output,
-                    image_path_set[1] in _gif_frame_dirs,
-                    _pre_existing.get(image_path_set[1], False),
+                    _gif_key in _gif_frame_dirs
+                    or image_path_set[1] in _gif_frame_dirs,
+                    _pre_existing.get(
+                        _gif_key, _pre_existing.get(image_path_set[1], False)
+                    ),
                 )
                 self.file_handler.post_process(image_path_set, pdf_path, delete)
         # Convert Movies to PDF, because we can
@@ -631,8 +639,11 @@ class DocumentConverter:
 
             container = _new_container()
             if image_path_set[2] == "gif":
-                gif_frame_dir = _gif_frame_dirs.get(
-                    image_path_set[1], os.path.join(output, image_path_set[1])
+                _gif_key = tuple(image_path_set)
+                gif_frame_dir = (
+                    _gif_frame_dirs.get(_gif_key)
+                    or _gif_frame_dirs.get(image_path_set[1])
+                    or os.path.join(output, image_path_set[1])
                 )
                 try:
                     _frames = sort_frame_filenames(os.listdir(gif_frame_dir))
@@ -655,8 +666,11 @@ class DocumentConverter:
                     gif_frame_dir,
                     image_path_set[1],
                     output,
-                    image_path_set[1] in _gif_frame_dirs,
-                    _pre_existing.get(image_path_set[1], False),
+                    _gif_key in _gif_frame_dirs
+                    or image_path_set[1] in _gif_frame_dirs,
+                    _pre_existing.get(
+                        _gif_key, _pre_existing.get(image_path_set[1], False)
+                    ),
                 )
             else:
                 page = _add_page(container)
