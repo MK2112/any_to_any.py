@@ -358,6 +358,28 @@ def test_web_progress_new_bar_first_update_does_not_inherit_old_bar(monkeypatch)
     assert shared["job-web-reset"]["progress_percent"] == 5
 
 
+def test_update_shared_reports_aggregate_progress_across_files(monkeypatch):
+    monkeypatch.setattr(prog_mod, "tqdm", MockTqdm)
+    shared = {}
+    logger = ProgLogger(
+        job_id="job-shared", shared_progress_dict=shared, is_web=True
+    )
+    shared["job-shared"]["total_files"] = 2
+
+    logger.update_shared("one (1/5)", 1, 5)
+    assert shared["job-shared"]["total"] == 200
+    assert shared["job-shared"]["progress"] == 20
+    assert shared["job-shared"]["progress_percent"] == 10
+
+    logger.update_shared("one (5/5)", 5, 5)
+    assert shared["job-shared"]["progress"] == 100
+
+    logger.file_completed(("src", "one", "pdf"))
+    logger.update_shared("two (1/5)", 1, 5)
+    assert shared["job-shared"]["progress"] == 120
+    assert shared["job-shared"]["progress_percent"] == 60
+
+
 def test_bars_callback_guards_bar_state_even_for_ignored_updates(monkeypatch):
     factory = CountingLockFactory()
     monkeypatch.setattr(prog_mod, "threading", factory)

@@ -718,6 +718,134 @@ class TestDeleteAndLogAfterFrameConversion:
             assert gif.info.get("loop") == 0
 
 
+def test_to_gif_normalizes_mixed_frame_sizes(tmp_path):
+    import logging
+    from PIL import Image
+    from core.utils.file_handler import FileHandler
+
+    converter = ImageConverter(
+        FileHandler(logging.getLogger("gif-mixed-size"), "English"),
+        MagicMock(),
+        MagicMock(),
+        "English",
+    )
+
+    wide = tmp_path / "wide.png"
+    tall = tmp_path / "tall.png"
+    Image.new("RGB", (40, 20), "red").save(wide)
+    Image.new("RGB", (10, 30), "blue").save(tall)
+
+    out = tmp_path / "out"
+    out.mkdir()
+
+    converter.to_gif(
+        input=str(tmp_path),
+        output=str(out),
+        file_paths={
+            Category.IMAGE: [
+                (str(tmp_path) + os.sep, "wide", "png"),
+                (str(tmp_path) + os.sep, "tall", "png"),
+            ],
+            Category.MOVIE: [],
+            Category.DOCUMENT: [],
+            Category.AUDIO: [],
+        },
+        supported_formats={Category.IMAGE: ["gif"]},
+        framerate=10,
+        format="gif",
+        delete=False,
+    )
+
+    with Image.open(out / "merged.gif") as gif:
+        assert gif.n_frames == 2
+        sizes = []
+        for index in range(gif.n_frames):
+            gif.seek(index)
+            sizes.append(gif.size)
+    assert sizes == [(40, 30), (40, 30)]
+
+
+def test_gif_to_frames_recursive_same_stem_uses_distinct_dirs(tmp_path):
+    import logging
+    from PIL import Image
+    from core.utils.file_handler import FileHandler
+    from core.converter.image_converter import gif_to_frames
+
+    file_handler = FileHandler(logging.getLogger("gif-stem-collision"), "English")
+    dirs = [tmp_path / "one", tmp_path / "two"]
+    for directory, colors in zip(dirs, (("red", "green"), ("blue", "yellow"))):
+        directory.mkdir()
+        frames = [Image.new("RGB", (8, 8), color) for color in colors]
+        frames[0].save(
+            directory / "anim.gif",
+            save_all=True,
+            append_images=frames[1:],
+            duration=100,
+            loop=0,
+        )
+
+    out = tmp_path / "out"
+    out.mkdir()
+    paths = [(str(directory) + os.sep, "anim", "gif") for directory in dirs]
+
+    created = gif_to_frames(str(out), {Category.IMAGE: paths}, file_handler, "png")
+
+    assert created[paths[0]] != created[paths[1]]
+    assert len(os.listdir(created[paths[0]])) == 2
+    assert len(os.listdir(created[paths[1]])) == 2
+
+
+def test_save_clip_frames_handles_missing_fps(tmp_path):
+    import numpy as np
+    from core.converter.image_converter import _save_clip_frames
+
+    class _FakeClip:
+        fps = None
+        duration = 0.2
+
+        def iter_frames(self, fps=None, dtype=None):
+            assert fps == 24
+            yield np.zeros((4, 4, 3), dtype=np.uint8)
+
+    path = _save_clip_frames(_FakeClip(), str(tmp_path / "frames"), "clip", "png")
+
+    assert path is not None
+    assert os.path.exists(path)
+
+
+def test_gif_to_frames_handles_missing_fps(tmp_path, monkeypatch):
+    import logging
+    import numpy as np
+    from core.utils.file_handler import FileHandler
+    from core.converter import image_converter
+
+    class _FakeClip:
+        fps = None
+        duration = 0.2
+
+        def iter_frames(self, fps=None, dtype=None):
+            assert fps == 24
+            yield np.zeros((4, 4, 3), dtype=np.uint8)
+
+        def close(self):
+            pass
+
+    file_handler = FileHandler(logging.getLogger("gif-no-fps"), "English")
+    monkeypatch.setattr(
+        image_converter, "VideoFileClip", lambda *args, **kwargs: _FakeClip()
+    )
+
+    out = tmp_path / "out"
+    out.mkdir()
+    path = (str(tmp_path) + os.sep, "anim", "gif")
+
+    created = image_converter.gif_to_frames(
+        str(out), {Category.IMAGE: [path]}, file_handler, "png"
+    )
+
+    assert len(os.listdir(created[path])) == 1
+
+
 class TestGifFramesHonorTargetFormat:
     """M5: GIF frame extraction must use the requested target format."""
 
@@ -927,8 +1055,9 @@ class TestManualProgressReporting:
         )
 
         state = shared["job-pdf-frames"]
-        assert state["total"] == 4
-        assert state["progress"] == 4
+        assert state["total"] == 100
+        assert state["progress"] == 100
+        assert state["progress_percent"] == 99
         assert state["status"] == "pages (4/4)"
 
 

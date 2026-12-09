@@ -532,19 +532,105 @@ def test_to_protocol_hls_unknown_resolution_fails_loudly(
 
 
 @patch("core.converter.movie_converter.subprocess.run", side_effect=Exception("fail"))
-def test_to_protocol_dash_fails(mock_run, mock_converter):
+def test_to_protocol_dash_fails(mock_run, mock_converter, tmp_path):
     movie = ("dir", "video", "mp4")
     mock_converter.file_handler.join_back.return_value = "dir/video.mp4"
+    mock_converter.to_protocol(
+        output=str(tmp_path),
+        file_paths={Category.MOVIE: [movie]},
+        supported_formats={Category.PROTOCOLS: {"dash": True}},
+        protocol=["dash"],
+        delete=False,
+    )
 
-    with patch("core.converter.movie_converter.end_with_msg") as mock_end:
-        mock_converter.to_protocol(
-            output="out",
-            file_paths={Category.MOVIE: [movie]},
-            supported_formats={Category.PROTOCOLS: {"dash": True}},
-            protocol=["dash"],
-            delete=False,
-        )
-        mock_end.assert_called()
+    mock_converter.event_logger.error.assert_called()
+    mock_converter.file_handler.post_process.assert_not_called()
+
+
+@patch("core.converter.movie_converter.subprocess.run")
+def test_to_protocol_hls_failure_continues_batch(mock_run, mock_converter, tmp_path):
+    mock_run.side_effect = [Exception("fail"), MagicMock(stdout="ok", stderr="")]
+    movies = [("d1", "a", "mp4"), ("d2", "b", "mp4")]
+    mock_converter.file_handler.join_back.side_effect = lambda ps: (
+        f"{ps[0]}/{ps[1]}.{ps[2]}"
+    )
+
+    mock_converter.to_protocol(
+        output=str(tmp_path),
+        file_paths={Category.MOVIE: movies},
+        supported_formats={Category.PROTOCOLS: {"hls": True}},
+        protocol=["hls"],
+        delete=False,
+    )
+
+    assert mock_run.call_count == 2
+    mock_converter.file_handler.post_process.assert_called_once()
+
+
+@patch("core.converter.movie_converter.subprocess.run")
+def test_to_protocol_dash_failure_continues_batch(mock_run, mock_converter, tmp_path):
+    mock_run.side_effect = [Exception("fail"), MagicMock(stdout="ok", stderr="")]
+    movies = [("d1", "a", "mp4"), ("d2", "b", "mp4")]
+    mock_converter.file_handler.join_back.side_effect = lambda ps: (
+        f"{ps[0]}/{ps[1]}.{ps[2]}"
+    )
+
+    mock_converter.to_protocol(
+        output=str(tmp_path),
+        file_paths={Category.MOVIE: movies},
+        supported_formats={Category.PROTOCOLS: {"dash": True}},
+        protocol=["dash"],
+        delete=False,
+    )
+
+    assert mock_run.call_count == 2
+    mock_converter.file_handler.post_process.assert_called_once()
+
+
+@patch("core.converter.movie_converter.subprocess.run")
+def test_to_protocol_dash_maps_only_video_and_audio(mock_run, mock_converter, tmp_path):
+    movie = ("dir", "sample", "mp4")
+    mock_converter.file_handler.join_back.return_value = "dir/sample.mp4"
+    mock_run.return_value = MagicMock(stdout="ok", stderr="")
+
+    mock_converter.to_protocol(
+        output=str(tmp_path),
+        file_paths={Category.MOVIE: [movie]},
+        supported_formats={Category.PROTOCOLS: {"dash": True}},
+        protocol=["dash"],
+        delete=False,
+    )
+
+    cmd = mock_run.call_args[0][0]
+    map_args = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-map"]
+    assert map_args == ["0:v:0", "0:a?"]
+
+
+@patch("core.converter.movie_converter.subprocess.run")
+def test_to_protocol_hls_batch_keeps_full_ladder(mock_run, mock_converter, tmp_path):
+    mock_run.return_value = MagicMock(stdout="ok", stderr="")
+    mock_converter.file_handler.join_back.side_effect = lambda ps: (
+        f"{ps[0]}/{ps[1]}.{ps[2]}"
+    )
+
+    mock_converter.to_protocol(
+        output=str(tmp_path),
+        file_paths={Category.MOVIE: [("d1", "a", "mp4"), ("d2", "b", "mp4")]},
+        supported_formats={Category.PROTOCOLS: {"hls": True}},
+        protocol=["hls"],
+        delete=False,
+    )
+
+    for name in ("a", "b"):
+        content = (tmp_path / f"{name}_hls" / "master.m3u8").read_text()
+        for rendition in (
+            "426x240",
+            "640x360",
+            "854x480",
+            "1280x720",
+            "1920x1080",
+        ):
+            assert f"{rendition}/{rendition}.m3u8" in content
 
 
 def test_to_movie_no_images_no_movies(mock_converter):
