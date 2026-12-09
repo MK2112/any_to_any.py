@@ -86,6 +86,9 @@ def test_probe_ffmpeg_missing_executable(monkeypatch):
     monkeypatch.setattr(
         "core.utils.format_capabilities.shutil.which", lambda name: None
     )
+    monkeypatch.setattr(
+        "core.utils.format_capabilities._ffmpeg_executable", lambda: None
+    )
 
     capabilities = probe_ffmpeg()
 
@@ -125,7 +128,7 @@ def test_capabilities_mark_missing_encoder_dependency_and_muxer():
     ffmpeg = FFmpegCapabilities(
         True,
         encoders=frozenset({"libmp3lame", "libx264", "srt", "aac"}),
-        muxers=frozenset({"hls"}),
+        muxers=frozenset({"mp3", "mp4", "hls"}),
     )
 
     capabilities = _capabilities_by_name(
@@ -229,7 +232,7 @@ def test_render_capabilities_lists_statuses_and_reasons():
     ffmpeg = FFmpegCapabilities(
         True,
         encoders=frozenset({"libmp3lame", "libx264", "srt", "aac"}),
-        muxers=frozenset({"hls"}),
+        muxers=frozenset({"mp3", "mp4", "hls"}),
     )
     capabilities = collect_format_capabilities(
         _supported_formats(),
