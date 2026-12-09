@@ -6,7 +6,8 @@ import subprocess
 from pathlib import Path
 from datetime import datetime
 from functools import lru_cache
-from PIL import TiffTags, ExifTags, Image
+from PIL import TiffTags, ExifTags, Image, ImageSequence
+from PIL.TiffImagePlugin import IFDRational
 
 
 @lru_cache(maxsize=1)
@@ -160,6 +161,16 @@ _ASF_COMMON_ATTRS = {
     "album": "WM/AlbumTitle",
     "date": "WM/Year",
 }
+_AUDIO_TAG_ALIASES = {
+    "author": "artist",
+    "wm/albumtitle": "album",
+    "wm/year": "date",
+    "\xa9nam": "title",
+    "\xa9art": "artist",
+    "\xa9alb": "album",
+    "\xa9day": "date",
+}
+_ID3_TAG_NAMES = {frame: name for name, frame in _ID3_COMMON_FRAMES.items()}
 
 
 class MetadataHandler:
@@ -199,20 +210,28 @@ class MetadataHandler:
                 if audio is not None:
                     audio.close()
 
-            # Try to extract id3 tags
             try:
-                from mutagen.easyid3 import EasyID3
+                from mutagen import File as MutagenFile
 
-                try:
-                    tags = EasyID3(file_path)
-                    for key, value in tags.items():
-                        metadata["tags"][key] = (
-                            value[0] if isinstance(value, list) else value
+                tags = MutagenFile(file_path, easy=True)
+                if tags is not None and tags.tags is not None:
+                    for key, value in tags.tags.items():
+                        name = _ID3_TAG_NAMES.get(
+                            key, str(key).lower()
                         )
-                except Exception:
-                    pass  # File doesn't have id3 tags or mutagen not available
+                        name = _AUDIO_TAG_ALIASES.get(name, name)
+                        if hasattr(value, "text"):
+                            value = value.text[0] if value.text else ""
+                        elif isinstance(value, (list, tuple)):
+                            value = value[0] if value else ""
+                        try:
+                            metadata["tags"][name] = str(value)
+                        except Exception:
+                            pass
             except ImportError:
-                pass  # mutagen not installed
+                pass
+            except Exception:
+                pass
 
         except Exception as e:
             self.event_logger.debug(
@@ -239,13 +258,14 @@ class MetadataHandler:
                 metadata["tags"]["format"] = img.format
                 metadata["tags"]["mode"] = img.mode
 
-                # Extract exif data, if available
-                exif_data = img._getexif() if hasattr(img, "_getexif") else None
+                exif_data = img.getexif() if hasattr(img, "getexif") else None
                 if exif_data is not None:
                     for tag_id, value in exif_data.items():
                         tag_name = TAGS.get(tag_id, tag_id)
                         try:
-                            metadata["tags"][tag_name] = str(value)
+                            metadata["tags"][tag_name] = _json_safe_tag_value(
+                                value
+                            )
                         except Exception:
                             pass
 
@@ -446,9 +466,9 @@ class MetadataHandler:
 
         try:
             if file_ext in _IMG_METADATA_FORMATS:
-                return _apply_image_metadata(output_file, tags)
+                return _apply_image_metadata(output_file, tags, custom)
             if file_ext in ("pdf", "docx", "pptx"):
-                return _apply_document_metadata(output_file, tags)
+                return _apply_document_metadata(output_file, tags, custom)
             if metadata.get("format") == "movie" or (
                 metadata.get("format") not in {"audio", "image", "document"}
                 and file_ext in _MOVIE_METADATA_FORMATS
@@ -466,9 +486,14 @@ class MetadataHandler:
             handler = {
                 "mp3": _apply_id3_tags,
                 "wav": _apply_id3_tags,
+                "aiff": _apply_id3_tags,
                 "flac": _apply_vorbis_tags,
                 "ogg": _apply_vorbis_tags,
+                "oga": _apply_vorbis_tags,
+                "opus": _apply_vorbis_tags,
+                "spx": _apply_vorbis_tags,
                 "m4a": _apply_mp4_tags,
+                "m4b": _apply_mp4_tags,
                 "wma": _apply_asf_tags,
             }.get(file_ext)
 
@@ -613,15 +638,27 @@ class MetadataHandler:
                         "YCbCr",
                     ):
                         img = img.convert("RGB")
-                    save_kwargs = {}
-                    if save_format == "JPEG":
-                        save_kwargs["quality"] = 95
-                    elif save_format == "WEBP":
-                        save_kwargs["lossless"] = True
+                    save_kwargs = _image_save_quality(save_format, file_path)
+                    base = img
+                    if getattr(img, "n_frames", 1) > 1:
+                        frames = [
+                            frame.copy() for frame in ImageSequence.Iterator(img)
+                        ]
+                        base = frames[0]
+                        save_kwargs["save_all"] = True
+                        save_kwargs["append_images"] = frames[1:]
+                        durations = [f.info.get("duration") for f in frames]
+                        if any(d is not None for d in durations):
+                            save_kwargs["duration"] = [d or 0 for d in durations]
+                        for key in ("loop", "disposal", "transparency"):
+                            if key in img.info:
+                                save_kwargs[key] = img.info[key]
                     try:
-                        img.save(tmp_path, save_format, **save_kwargs)
+                        base.save(tmp_path, save_format, **save_kwargs)
                     except (OSError, ValueError, KeyError):
-                        img.convert("RGB").save(tmp_path, save_format, **save_kwargs)
+                        base.convert("RGB").save(
+                            tmp_path, save_format, **save_kwargs
+                        )
                 os.replace(tmp_path, file_path)
                 return True
             finally:
@@ -670,10 +707,12 @@ class MetadataHandler:
             return False
         tmp_path = f"{file_path}.strip{file_ext}"
         cmd = [
-            "ffmpeg",
+            _ffmpeg_command(),
             "-y",
             "-i",
             file_path,
+            "-map",
+            "0",
             "-map_metadata",
             "-1",
             "-map_metadata:s",
@@ -782,9 +821,83 @@ def _drop_gif_metadata_blocks(data: bytes) -> bytes | None:
     return None
 
 
+def _ffmpeg_command() -> str:
+    # Prefer the system ffmpeg, fall back to bundled imageio-ffmpeg binary
+    try:
+        from core.utils.format_capabilities import _ffmpeg_executable
+
+        return _ffmpeg_executable() or "ffmpeg"
+    except Exception:
+        return "ffmpeg"
+
+
+def _json_safe_tag_value(value):
+    if isinstance(value, bytes):
+        return str(value)
+    if isinstance(value, (tuple, list)):
+        return [_json_safe_tag_value(item) for item in value]
+    if isinstance(value, IFDRational):
+        return [int(value.numerator), int(value.denominator)]
+    if isinstance(value, (int, float, str)):
+        return value
+    return str(value)
+
+
+def _webp_is_lossless(file_path: str) -> bool:
+    try:
+        with open(file_path, "rb") as fh:
+            header = fh.read(12)
+            if header[:4] != b"RIFF" or header[8:12] != b"WEBP":
+                return False
+            while True:
+                chunk = fh.read(8)
+                if len(chunk) < 8:
+                    return False
+                fourcc = chunk[:4]
+                size = int.from_bytes(chunk[4:], "little")
+                if fourcc == b"VP8L":
+                    return True
+                if fourcc == b"VP8 ":
+                    return False
+                if fourcc == b"ANMF":
+                    body = fh.read(size)
+                    lossless = body.find(b"VP8L")
+                    lossy = body.find(b"VP8 ")
+                    return lossless != -1 and (lossy == -1 or lossless < lossy)
+                fh.seek(size + (size & 1), 1)
+    except OSError:
+        return False
+
+
+def _image_save_quality(save_format: str, file_path: str) -> dict:
+    if save_format == "JPEG":
+        return {"quality": "keep"}
+    if save_format == "WEBP":
+        if _webp_is_lossless(file_path):
+            return {"lossless": True}
+        return {"quality": 95}
+    if save_format in ("HEIF", "AVIF"):
+        return {"quality": 95}
+    return {}
+
+
 def _exif_value(value, tag_id: int):
     info = TiffTags.TAGS_V2.get(tag_id)
-    type_code = info.type if info is not None else 2
+    type_code = info.type if info is not None else None
+    if type_code is None:
+        if isinstance(value, IFDRational):
+            type_code = 5
+        elif (
+            isinstance(value, (tuple, list))
+            and len(value) == 2
+            and all(
+                isinstance(item, int) and not isinstance(item, bool)
+                for item in value
+            )
+        ):
+            type_code = 5
+        else:
+            type_code = 2
 
     if type_code == 2:
         if isinstance(value, bytes):
@@ -799,18 +912,23 @@ def _exif_value(value, tag_id: int):
             except (TypeError, ValueError):
                 return None
     if type_code in (5, 10):
+        if isinstance(value, IFDRational):
+            return IFDRational(value.numerator, value.denominator)
         if isinstance(value, (tuple, list)) and len(value) == 2:
-            return (int(value[0]), int(value[1]))
+            try:
+                return IFDRational(int(value[0]), int(value[1]))
+            except (TypeError, ValueError, ZeroDivisionError):
+                return None
         text = str(value)
         if "/" in text:
             numerator, denominator = text.split("/", 1)
             try:
-                return (int(numerator), int(denominator))
-            except (TypeError, ValueError):
+                return IFDRational(int(numerator), int(denominator))
+            except (TypeError, ValueError, ZeroDivisionError):
                 return None
         try:
-            return (int(float(text)), 1)
-        except (TypeError, ValueError):
+            return IFDRational(float(text))
+        except (TypeError, ValueError, ZeroDivisionError):
             return None
     if type_code in (11, 12):
         try:
@@ -847,7 +965,9 @@ def _build_exif(tags: dict):
     return exif
 
 
-def _apply_image_metadata(file_path: str, tags: dict) -> bool:
+def _apply_image_metadata(
+    file_path: str, tags: dict, custom: dict | None = None
+) -> bool:
     from PIL import Image
 
     file_ext = Path(file_path).suffix.lower().lstrip(".")
@@ -862,7 +982,11 @@ def _apply_image_metadata(file_path: str, tags: dict) -> bool:
         except ImportError:
             pass
 
-    exif = _build_exif(tags)
+    custom = custom or {}
+    exif = _build_exif({**tags, **custom})
+    if custom and 37510 not in exif:
+        comment = "; ".join(f"{key}={value}" for key, value in custom.items())
+        exif[37510] = b"UNICODE\x00" + comment.encode("utf-8")
     if len(exif) == 0:
         return False
 
@@ -870,10 +994,14 @@ def _apply_image_metadata(file_path: str, tags: dict) -> bool:
     try:
         with Image.open(file_path) as img:
             save_kwargs = {"exif": exif.tobytes()}
-            if save_format == "JPEG":
-                save_kwargs["quality"] = 95
-                if img.mode not in ("L", "RGB", "CMYK", "YCbCr"):
-                    img = img.convert("RGB")
+            save_kwargs.update(_image_save_quality(save_format, file_path))
+            if save_format == "JPEG" and img.mode not in (
+                "L",
+                "RGB",
+                "CMYK",
+                "YCbCr",
+            ):
+                img = img.convert("RGB")
             img.save(tmp_path, save_format, **save_kwargs)
         os.replace(tmp_path, file_path)
         return True
@@ -885,8 +1013,11 @@ def _apply_image_metadata(file_path: str, tags: dict) -> bool:
                 pass
 
 
-def _apply_document_metadata(file_path: str, tags: dict) -> bool:
+def _apply_document_metadata(
+    file_path: str, tags: dict, custom: dict | None = None
+) -> bool:
     file_ext = Path(file_path).suffix.lower().lstrip(".")
+    custom = custom or {}
 
     if file_ext == "pdf":
         info = {}
@@ -899,6 +1030,14 @@ def _apply_document_metadata(file_path: str, tags: dict) -> bool:
                         break
             if value not in (None, ""):
                 info[key] = str(value)
+        extra = {
+            key: value
+            for key, value in custom.items()
+            if str(key).lower() not in _PDF_METADATA_KEYS
+        }
+        if extra:
+            addition = " ".join(f"{key}:{value}" for key, value in extra.items())
+            info["keywords"] = f"{info.get('keywords', '')} {addition}".strip()
         if not info:
             return False
 
@@ -932,6 +1071,16 @@ def _apply_document_metadata(file_path: str, tags: dict) -> bool:
             name = str(key).lower()
             if name in _OOXML_METADATA_KEYS and value not in (None, ""):
                 properties[name] = str(value)
+        extra = {
+            key: value
+            for key, value in custom.items()
+            if str(key).lower() not in _OOXML_METADATA_KEYS
+        }
+        if extra:
+            addition = " ".join(f"{key}:{value}" for key, value in extra.items())
+            properties["keywords"] = (
+                f"{properties.get('keywords', '')} {addition}".strip()
+            )
         if not properties:
             return False
 
@@ -973,10 +1122,12 @@ def _apply_movie_metadata(file_path: str, tags: dict, custom: dict) -> bool:
     file_ext = Path(file_path).suffix
     tmp_path = f"{file_path}.meta{file_ext}"
     cmd = [
-        "ffmpeg",
+        _ffmpeg_command(),
         "-y",
         "-i",
         file_path,
+        "-map",
+        "0",
         "-map_metadata",
         "0",
         "-c",
@@ -1007,6 +1158,8 @@ def _apply_id3_tags(file_path: str, file_ext: str, common: dict, custom: dict) -
     frame_cls = {"TIT2": TIT2, "TPE1": TPE1, "TALB": TALB, "TDRC": TDRC}
     if file_ext == "mp3":
         from mutagen.mp3 import MP3 as Loader
+    elif file_ext == "aiff":
+        from mutagen.aiff import AIFF as Loader
     else:
         from mutagen.wave import WAVE as Loader
 
@@ -1032,6 +1185,10 @@ def _apply_vorbis_tags(
     # Write tags into flac/ogg using Vorbis comments
     if file_ext == "flac":
         from mutagen.flac import FLAC as Loader
+    elif file_ext == "opus":
+        from mutagen.oggopus import OggOpus as Loader
+    elif file_ext == "spx":
+        from mutagen.oggspeex import OggSpeex as Loader
     else:
         from mutagen.oggvorbis import OggVorbis as Loader
 
