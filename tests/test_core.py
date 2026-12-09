@@ -200,6 +200,39 @@ def test_recursive_with_file_input_does_not_crash(
     assert (str(tmp_path) + os.sep, "clip", "mp3") in dispatched[0][Category.AUDIO]
 
 
+def test_recursive_in_place_places_outputs_next_to_sources(
+    controller_instance, tmp_path
+):
+    from PIL import Image
+
+    root = tmp_path / "media"
+    sub = root / "sub"
+    sub.mkdir(parents=True)
+    Image.new("RGB", (4, 4), "red").save(root / "top.png")
+    Image.new("RGB", (4, 4), "blue").save(sub / "nested.png")
+
+    controller_instance.run(
+        input_path_args=[str(root)],
+        format="webp",
+        output=str(root),
+        framerate=None,
+        quality=None,
+        split=None,
+        merge=False,
+        concat=False,
+        delete=False,
+        across=False,
+        recursive=True,
+        dropzone=False,
+        language=None,
+        workers=1,
+    )
+
+    assert (root / "top.webp").exists()
+    assert (sub / "nested.webp").exists()
+    assert not (root / "nested.webp").exists()
+
+
 def test_recursive_run_closes_scandir_iterator(
     controller_instance, tmp_path, monkeypatch
 ):

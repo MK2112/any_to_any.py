@@ -319,6 +319,9 @@ class MovieConverter:
         def _movie_to_movie(movie_path_set: tuple):
             srt_path = self._paired_subtitles(movie_path_set) if burn_subs else None
             format_params = _EXTRA_FFMPEG_PARAMS.get(format, [])
+            directory = (
+                output if not recursive or input != output else movie_path_set[0]
+            )
             if (
                 movie_path_set[2] == format
                 and not resolution
@@ -371,7 +374,7 @@ class MovieConverter:
                         out_path_local = self._segment_out_path(
                             movie_path_set[1],
                             format,
-                            output,
+                            directory,
                             index + 1 if split_at is not None else None,
                         )
                         pending_path = out_path_local
@@ -793,6 +796,7 @@ class MovieConverter:
         protocol: list,
         delete: bool,
         resolution: str = None,
+        input: str = None,
     ) -> None:
         # Convert movie files into adaptive streaming formats HLS (.m3u8) or DASH (.mpd).
         if protocol[0] not in list(supported_formats[Category.PROTOCOLS].keys()):
@@ -805,8 +809,13 @@ class MovieConverter:
         for movie_path_set in file_paths[Category.MOVIE]:
             input_file = os.path.abspath(self.file_handler.join_back(movie_path_set))
             base_name = movie_path_set[1]
+            base_dir = (
+                movie_path_set[0]
+                if input is not None and input == output
+                else output
+            )
             current_out_dir = _safe_out_dir(
-                os.path.abspath(os.path.join(output, f"{base_name}_{protocol[0]}"))
+                os.path.abspath(os.path.join(base_dir, f"{base_name}_{protocol[0]}"))
             )
             os.makedirs(current_out_dir, exist_ok=True)
 

@@ -389,6 +389,55 @@ class TestToHeic:
         assert out.exists()
 
 
+    def test_to_heic_converts_movies_and_gif_frames(self, monkeypatch, tmp_path):
+        converter = ImageConverter(MagicMock(), MagicMock(), MagicMock(), "English")
+        monkeypatch.setattr(
+            "core.converter.image_converter.pillow_heif", object()
+        )
+        calls = []
+        stills = []
+        monkeypatch.setattr(
+            converter,
+            "_movies_to_frames",
+            lambda *args, **kwargs: calls.append("movies"),
+        )
+        monkeypatch.setattr(
+            converter,
+            "_convert_stills",
+            lambda images, *args, **kwargs: (
+                calls.append("stills"),
+                stills.extend(images),
+            ),
+        )
+        monkeypatch.setattr(
+            converter,
+            "_convert_gifs_and_skips",
+            lambda *args, **kwargs: calls.append("gifs"),
+        )
+        monkeypatch.setattr(converter, "_docs_to_frames", lambda *args, **kwargs: None)
+
+        converter.to_heic(
+            input=str(tmp_path),
+            output=str(tmp_path),
+            file_paths={
+                Category.IMAGE: [
+                    (str(tmp_path) + "/", "anim", "gif"),
+                    (str(tmp_path) + "/", "photo", "jpg"),
+                ],
+                Category.MOVIE: [],
+                Category.DOCUMENT: [],
+                Category.AUDIO: [],
+            },
+            supported_formats={Category.IMAGE: ["heic"]},
+            framerate=0,
+            format="heic",
+            delete=False,
+        )
+
+        assert calls == ["movies", "stills", "gifs"]
+        assert [entry[1] for entry in stills] == ["photo"]
+
+
 class TestHeicToFrames:
     @pytest.fixture
     def heic_src(self, tmp_path):

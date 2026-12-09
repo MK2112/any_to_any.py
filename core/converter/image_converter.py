@@ -651,8 +651,8 @@ class ImageConverter:
         input: str,
         output: str,
         file_paths: dict,
-        supported_formats: dict,  # unused, aligns signature with to_frames, keep
-        framerate: int,  # equally unused, same thing
+        supported_formats: dict,  # unused, aligns sig with to_frames
+        framerate: int,
         format: str,
         delete: bool,
         quality: str = None,
@@ -709,13 +709,12 @@ class ImageConverter:
         input: str,
         output: str,
         file_paths: dict,
-        supported_formats: dict,  # unused, aligns signature with to_frames
+        supported_formats: dict,  # unused, align sig with to_frames
         framerate: int,
         format: str,
         delete: bool,
         quality: str = None,
     ) -> None:
-        # Convert still images, PDF, office docs to HEIF/HEIC/AVIF, not movies tho
         if pillow_heif is None:
             self.event_logger.error(
                 f"[!] {lang.get_translation('error', self.locale)}: "
@@ -729,14 +728,30 @@ class ImageConverter:
                 out_path, format=_save_format(format), **_save_kwargs(format, quality)
             )
 
+        def _write_frames(video, movie_path_set):
+            frame_out_dir = _safe_out_dir(
+                os.path.join(movie_path_set[0], movie_path_set[1])
+                if input == output
+                else os.path.join(output, movie_path_set[1])
+            )
+            return _save_clip_frames(
+                video, frame_out_dir, movie_path_set[1], format
+            )
+
+        self._movies_to_frames(file_paths, format, delete, _write_frames)
         self._convert_stills(
-            [ips for ips in file_paths[Category.IMAGE] if ips[2] != format],
+            [
+                ips
+                for ips in file_paths[Category.IMAGE]
+                if ips[2] != format and ips[2] in _RASTER_CONVERTIBLE
+            ],
             input,
             output,
             format,
             delete,
             _save,
         )
+        self._convert_gifs_and_skips(file_paths, output, format, delete)
         self._docs_to_frames(file_paths, input, output, format, delete)
 
     def to_gif(
@@ -744,19 +759,16 @@ class ImageConverter:
         input: str,
         output: str,
         file_paths: dict,
-        supported_formats: dict,  # unused, aligns signature with to_frames, so keep it
+        supported_formats: dict,  # unused, aligns sig with to_frames
         framerate: int,
         format: str,
         delete: bool,
         quality: str = None,
     ) -> None:
-        # All images in the input directory are merged into one gif
         if file_paths[Category.IMAGE]:
             images = []
             participants = []
             total_images = len(file_paths[Category.IMAGE])
-
-            # Create tqdm progress bar
             progress_bar = tqdm(
                 total=total_images,
                 unit="img",
@@ -770,7 +782,7 @@ class ImageConverter:
                         f"gif ({i}/{total_images})", i, total_images
                     )
                     if image_path_set[2] == format:
-                        progress_bar.update(1)  # Update for skipped images too
+                        progress_bar.update(1)
                         continue
 
                     try:
@@ -812,8 +824,6 @@ class ImageConverter:
                         duration=1000 // gif_fps,
                         loop=0,
                     )
-                    # Report the merged gif (and remove the participating
-                    # source images when requested) only after it was written
                     for idx, participant in enumerate(participants):
                         self.file_handler.post_process(
                             participant,

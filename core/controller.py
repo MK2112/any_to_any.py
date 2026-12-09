@@ -14,7 +14,7 @@ from utils.prog_logger import ProgLogger
 from core.utils.metadata_handler import MetadataHandler
 from core.utils.directory_watcher import DirectoryWatcher
 from core.converter.audio_converter import AudioConverter
-from core.converter.movie_converter import MovieConverter
+from core.converter.movie_converter import MovieConverter, _quality_ffmpeg_params
 from core.converter.image_converter import ImageConverter
 from core.converter.doc_converter import DocumentConverter
 from core.utils.file_handler import FileHandler, effective_fps, natural_sort_key
@@ -25,6 +25,7 @@ from core.utils.time_ranges import (
 from core.utils.resolution import (
     available_resolutions,
     normalize_resolution,
+    parse_resolution,
     resolution_allowed,
 )
 from moviepy import (
@@ -465,7 +466,7 @@ class Controller:
         for arg in input_path_args:
             # "-N" token starts a new input path
             marker = re.match(r"^-\d+(?:\s+(.+))?$", arg)
-            if marker:
+            if marker and not os.path.exists(arg):
                 trailing = marker.group(1)
                 if trailing:
                     input_paths.append(trailing.strip())
@@ -486,10 +487,12 @@ class Controller:
                 input_paths.append(arg)
             elif os.path.exists(joined) and not os.path.exists(previous):
                 input_paths[-1] = joined
-            elif os.path.exists(previous) and os.path.exists(arg):
+            elif os.path.exists(arg):
                 input_paths.append(arg)
-            else:
+            elif not os.path.exists(previous):
                 input_paths[-1] = joined
+            else:
+                input_paths.append(arg)
 
         self.across = across
         self.recursive = recursive
@@ -612,7 +615,7 @@ class Controller:
             os.makedirs(self.output)
 
         file_paths = {}
-        was_none, found_files, saw_movies = False, False, False
+        found_files, saw_movies = False, False
 
         if formats and self.resolution is not None:
             self._validate_resolution(file_paths, formats)
@@ -710,24 +713,44 @@ class Controller:
             saw_movies = saw_movies or bool(file_paths[Category.MOVIE])
 
             if not across and not concat_across_inputs:
-                if self.output is None or was_none:
-                    self.output = os.path.dirname(input_path)
-                    was_none = True
-                if self.preserve_meta or self.custom_tags:
-                    self.metadata_handler.set_metadata_dir(str(self.output))
                 if (
                     not formats
                     and self.resolution is not None
                     and file_paths[Category.MOVIE]
                 ):
                     self._validate_resolution(file_paths, formats)
-                self._dispatch_targets(file_paths, formats)
-                found_files = found_files or bool(file_paths)
+                dispatch_groups = [(self.output, file_paths)]
+                if (
+                    self.recursive
+                    and self.input == self.output
+                    and not self.merging
+                    and not self.concatenating
+                ):
+                    grouped = {}
+                    for category, entries in file_paths.items():
+                        for entry in entries:
+                            grouped.setdefault(entry[0], {}).setdefault(
+                                category, []
+                            ).append(entry)
+                    if grouped:
+                        for group in grouped.values():
+                            for category in file_paths:
+                                group.setdefault(category, [])
+                        dispatch_groups = [
+                            (Path(directory), grouped[directory])
+                            for directory in sorted(grouped)
+                        ]
+                root_output = self.output
+                for group_output, group in dispatch_groups:
+                    self.output = group_output
+                    if self.preserve_meta or self.custom_tags:
+                        self.metadata_handler.set_metadata_dir(str(self.output))
+                    self._dispatch_targets(group, formats)
+                    found_files = found_files or bool(group)
+                self.output = root_output
                 file_paths = {}
 
         if across or concat_across_inputs:
-            if self.output is None:
-                self.output = os.path.dirname(input_paths[0])
             if self.preserve_meta or self.custom_tags:
                 self.metadata_handler.set_metadata_dir(str(self.output))
             if (
@@ -1033,6 +1056,7 @@ class Controller:
         elif self.target_format in self._fmt_protocol_keys:
             self.movie_converter.to_protocol(
                 output=self.output,
+                input=self.input,
                 file_paths=file_paths,
                 supported_formats=self._supported_formats,
                 protocol=self._supported_formats[Category.PROTOCOLS][
@@ -1507,22 +1531,33 @@ class Controller:
                 found_audio = True
                 audio = None
                 video = None
+                merged = None
+                target_format = getattr(self, "target_format", None)
+                if target_format not in self._supported_formats[Category.MOVIE]:
+                    target_format = movie_path_set[2]
+                codec = self._supported_formats[Category.MOVIE][target_format][0]
                 try:
                     video = VideoFileClip(self.file_handler.join_back(movie_path_set))
                     audio = AudioFileClip(self.file_handler.join_back(audio_fit))
-                    video = video.with_audio(audio)
+                    merged = video.with_audio(audio)
+                    resolution = getattr(self, "resolution", None)
+                    if resolution is not None:
+                        merged = merged.resized(
+                            new_size=parse_resolution(resolution)
+                        )
                     merged_out_path = self.file_handler._resolve_output_file_conflict(
                         os.path.join(
                             self.output,
-                            f"{movie_path_set[1]}_merged.{movie_path_set[2]}",
+                            f"{movie_path_set[1]}_merged.{target_format}",
                         )
                     )
-                    video.write_videofile(
+                    merged.write_videofile(
                         merged_out_path,
-                        fps=effective_fps(video.fps, self.framerate),
-                        codec=self._supported_formats[Category.MOVIE][
-                            movie_path_set[2]
-                        ][0],
+                        fps=effective_fps(merged.fps, self.framerate),
+                        codec=codec,
+                        ffmpeg_params=_quality_ffmpeg_params(
+                            codec, getattr(self, "quality", None)
+                        ),
                         logger=self.prog_logger,
                     )
                 except Exception as e:
@@ -1533,10 +1568,12 @@ class Controller:
                         )
                     raise
                 finally:
-                    if audio is not None:
-                        audio.close()
-                    if video is not None:
-                        video.close()
+                    for clip in (merged, video, audio):
+                        if clip is not None:
+                            try:
+                                clip.close()
+                            except Exception:
+                                pass
 
                 self.file_handler.post_process(
                     movie_path_set, merged_out_path, self.delete

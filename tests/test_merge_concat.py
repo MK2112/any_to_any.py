@@ -211,6 +211,62 @@ def test_merge_finds_audio_with_capitalized_extension(controller_instance, tmp_p
     mock_audio.assert_called_once_with(str(audio_path))
 
 
+def test_merge_applies_format_quality_and_resolution(controller_instance, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    controller_instance.output = str(out)
+    controller_instance.delete = False
+    controller_instance.framerate = 24
+    controller_instance.quality = "high"
+    controller_instance.resolution = "1280x720"
+    controller_instance.target_format = "mkv"
+
+    video_clip = mock.MagicMock()
+    video_clip.with_audio.return_value = video_clip
+    video_clip.resized.return_value = video_clip
+    with (
+        mock.patch("core.controller.VideoFileClip", return_value=video_clip),
+        mock.patch("core.controller.AudioFileClip"),
+    ):
+        controller_instance.merge(
+            {
+                Category.MOVIE: [(str(tmp_path) + "/", "clip", "mp4")],
+                Category.AUDIO: [(str(tmp_path) + "/", "clip", "mp3")],
+            }
+        )
+
+    written = video_clip.write_videofile.call_args[0][0]
+    assert written.endswith("clip_merged.mkv")
+    assert video_clip.resized.called
+    assert video_clip.write_videofile.call_args.kwargs["codec"] == "libx264"
+    assert "-crf" in video_clip.write_videofile.call_args.kwargs["ffmpeg_params"]
+
+
+def test_merge_closes_original_video_reader(controller_instance, tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    controller_instance.output = str(out)
+    controller_instance.delete = False
+    controller_instance.framerate = 24
+
+    original = mock.MagicMock()
+    merged = mock.MagicMock()
+    original.with_audio.return_value = merged
+    with (
+        mock.patch("core.controller.VideoFileClip", return_value=original),
+        mock.patch("core.controller.AudioFileClip"),
+    ):
+        controller_instance.merge(
+            {
+                Category.MOVIE: [(str(tmp_path) + "/", "clip", "mp4")],
+                Category.AUDIO: [(str(tmp_path) + "/", "clip", "mp3")],
+            }
+        )
+
+    original.close.assert_called_once()
+    merged.close.assert_called_once()
+
+
 def _srt_paths(tmp_path):
     srt1 = tmp_path / "sub1.srt"
     srt1.write_text(

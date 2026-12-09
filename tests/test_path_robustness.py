@@ -387,3 +387,32 @@ def test_relative_subdirectory_input_without_output_keeps_its_directory(
 
     assert Path(controller.output) == subdir
     assert controller.audio_converter.to_audio.called
+
+
+def test_missing_relative_input_is_not_joined_with_next_path(
+    controller, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "existing.mp3").touch()
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        controller.run(
+            input_path_args=["missing.mp3", "existing.mp3"],
+            format="wav",
+            output=str(tmp_path / "out"),
+            framerate=None,
+            quality=None,
+            split=None,
+            merge=False,
+            concat=False,
+            delete=False,
+            across=False,
+            recursive=False,
+            dropzone=False,
+            language=None,
+            workers=1,
+        )
+
+    message = str(excinfo.value)
+    assert "missing.mp3 existing.mp3" not in message
+    assert "missing.mp3" in message
