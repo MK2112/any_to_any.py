@@ -31,9 +31,11 @@ class TestOfficeToFrames:
         mock_doc = MagicMock()
         mock_rel1 = MagicMock()
         mock_rel1.reltype = "http://image"
+        mock_rel1.is_external = False
         mock_rel1.target_part.blob = b"fake_image_data"
         mock_rel2 = MagicMock()
         mock_rel2.reltype = "http://other"
+        mock_rel2.is_external = False
 
         mock_doc.part.rels.values.return_value = [mock_rel1, mock_rel2]
         mock_docx.Document.return_value = mock_doc
