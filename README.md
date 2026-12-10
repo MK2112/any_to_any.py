@@ -8,7 +8,7 @@
 ## Setup
 
 1. **Clone/Download**:
-   - [Download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny`.<br>Ensure your system fullfills the [runtime requirements](#runtime-requirements-for-binaries). (this skips all following setup steps)
+   - Ensure your system fullfills the [runtime requirements](#runtime-requirements-for-binaries), then [download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny`. (this skips all following setup steps)
    - Alternatively, clone this repository via `git clone https://github.com/MK2112/any_to_any.py.git`
 2. **Python Version**:
    - Ensure you have Python `3.10.x` or higher installed
