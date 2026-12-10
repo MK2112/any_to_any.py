@@ -348,8 +348,8 @@ Verify it before trusting the payload:
 import hmac, hashlib
 from flask import request
 
-secret = b"your-api-secret"          # Any2Any_API_SECRET / SECRET_KEY
-raw = request.get_data()              # unmodified body bytes
+secret = b"your-api-secret"  # Any2Any_API_SECRET / SECRET_KEY
+raw = request.get_data()     # unmodified body bytes
 signature = request.headers["X-Any2Any-Signature"]  # "sha256=<hex>"
 received = signature.split("=", 1)[1]
 expected = hmac.new(secret, raw, hashlib.sha256).hexdigest()
