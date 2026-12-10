@@ -358,8 +358,7 @@ assert hmac.compare_digest(received, expected)
 
 ## Supported Formats
 
-Run `python any_to_any.py --formats` to see which targets are available on this
-system, including the reason when a format is unavailable.<br><br>
+Run `python any_to_any.py --formats` to see which targets are available on your particular system.<br><br>
 
 **Audio:** MP2, MP3, FLAC, AAC, AC3, DTS, OGG, OGA, WMA, WAV, M4A, AIFF, WEBA, MKA, WV, CAF, TTA, M4B, EAC3, SPX, AU, OPUS, M3U8, W64, MLP, ADTS, SBC, THD, G722, RA, VOC, DFPWM, APM, IRCAM<br><br>
 **Image:** JPEG, PNG, GIF, BMP, WEBP, TIFF, TGA, EPS, PS, ICO, EPS, JPEG2000, IM, PCX, PPM, HEIF, HEIC, AVIF<br><br>
