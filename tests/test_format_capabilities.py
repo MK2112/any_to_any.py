@@ -44,7 +44,8 @@ def _supported_formats():
 
 def _modules(include_weasyprint=False):
     modules = {
-        "pymupdf",
+        "pypdfium2",
+        "pypdf",
         "docx",
         "pptx",
         "mammoth",
@@ -173,7 +174,7 @@ def test_capabilities_report_missing_document_dependencies():
             ffmpeg=ffmpeg,
             pillow_save_formats=frozenset({"PNG", "HEIF"}),
             pillow_heif_available=True,
-            document_modules=frozenset({"pymupdf", "reportlab"}),
+            document_modules=frozenset({"pypdfium2", "pypdf", "reportlab"}),
             system_platform="Linux",
         )
     )
