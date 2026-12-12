@@ -8,7 +8,7 @@
 ## Setup
 
 1. **Clone/Download**:
-   - [Download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny`.<br>Ensure your system fullfills the [runtime requirements](#runtime-requirements-for-binaries). (this skips all following setup steps)
+   - Ensure your system fullfills the [runtime requirements](#runtime-requirements-for-binaries), then [download](https://github.com/MK2112/any_to_any.py/releases/latest) a prebuilt binary for Windows or Linux, extract the archive and run `AnyToAny.exe` / `AnyToAny`. (this skips all following setup steps)
    - Alternatively, clone this repository via `git clone https://github.com/MK2112/any_to_any.py.git`
 2. **Python Version**:
    - Ensure you have Python `3.10.x` or higher installed
@@ -355,8 +355,8 @@ Verify it before trusting the payload:
 import hmac, hashlib
 from flask import request
 
-secret = b"your-api-secret"          # Any2Any_API_SECRET / SECRET_KEY
-raw = request.get_data()              # unmodified body bytes
+secret = b"your-api-secret"  # Any2Any_API_SECRET / SECRET_KEY
+raw = request.get_data()     # unmodified body bytes
 signature = request.headers["X-Any2Any-Signature"]  # "sha256=<hex>"
 received = signature.split("=", 1)[1]
 expected = hmac.new(secret, raw, hashlib.sha256).hexdigest()
@@ -365,8 +365,7 @@ assert hmac.compare_digest(received, expected)
 
 ## Supported Formats
 
-Run `python any_to_any.py --formats` to see which targets are available on this
-system, including the reason when a format is unavailable.<br><br>
+Run `python any_to_any.py --formats` to see which targets are available on your particular system.<br><br>
 
 **Audio:** MP2, MP3, FLAC, AAC, AC3, DTS, OGG, OGA, WMA, WAV, M4A, AIFF, WEBA, MKA, WV, CAF, TTA, M4B, EAC3, SPX, AU, OPUS, M3U8, W64, MLP, ADTS, SBC, THD, G722, RA, VOC, DFPWM, APM, IRCAM<br><br>
 **Image:** JPEG, PNG, GIF, BMP, WEBP, TIFF, TGA, EPS, PS, ICO, EPS, JPEG2000, IM, PCX, PPM, HEIF, HEIC, AVIF<br><br>
