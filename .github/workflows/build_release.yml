@@ -15,7 +15,7 @@ jobs:
             artifact_path: dist/AnyToAny/AnyToAny.exe
             artifact_upload_path: dist/AnyToAny-windows.zip
             artifact_name: AnyToAny-windows
-            python_version: '3.12'
+            python_version: '3.11'
           - os: ubuntu-22.04
             artifact_path: dist/AnyToAny/AnyToAny
             artifact_upload_path: dist/AnyToAny-linux.tar.gz
