@@ -101,7 +101,7 @@ def test_conversion_thread_job_id_unique():
 
 @pytest.fixture
 def qapp():
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance()
     if app is None:
@@ -819,7 +819,7 @@ def test_conversion_thread_sets_total_files(qapp, kwargs, expected):
 
 def test_conversion_thread_final_progress_status_is_done(qapp):
     from types import SimpleNamespace
-    from PyQt6.QtCore import Qt
+    from PySide6.QtCore import Qt
     from gui.qt_app import ConversionThread
 
     emits = []
@@ -855,7 +855,7 @@ def test_conversion_reports_error_when_worker_still_alive(qapp):
     from types import SimpleNamespace
     from unittest.mock import patch
     import threading as _threading
-    from PyQt6.QtCore import Qt
+    from PySide6.QtCore import Qt
     from gui.qt_app import ConversionThread
 
     real_thread = _threading.Thread
@@ -1074,7 +1074,7 @@ def _fake_cancel_controller(stop_delay=0.5):
 
 
 def test_cancel_reports_only_after_worker_stopped(qapp):
-    from PyQt6.QtCore import Qt
+    from PySide6.QtCore import Qt
     from unittest.mock import patch
     from gui.qt_app import ConversionThread
 
