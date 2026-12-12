@@ -24,7 +24,7 @@
 
 <p align="center">
    <img src="./img/Any-to-Any-GUI.svg" width="925" height="auto"><br />
-   <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank"><b>Download (Windows/Linux)</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://github.com/MK2112/any_to_any.py/blob/main/README.md#runtime-requirements-for-binaries">Runtime Requirements</a>
+   <a href="https://github.com/MK2112/any_to_any.py/releases/latest" target="_blank"><b>Download (Windows/Linux/macOS)</b></a>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://github.com/MK2112/any_to_any.py/blob/main/README.md#runtime-requirements-for-binaries">Runtime Requirements</a>
 </p>
 
 - Drag and drop files or folders for instant batch conversion
@@ -48,13 +48,15 @@ python gui/build.py
 ### Runtime Requirements For Binaries
 
 >[!NOTE]
->The standalone binaries do not come with bundled `ffmpeg`. They instead are configured to use a system-installed `ffmpeg`.<br>On Windows, this installation of `ffmpeg` additionally has to be made available in the `PATH`. See the guide below.
+>The standalone binaries do not come with bundled `ffmpeg`.
+>They instead rely on a system-installed `ffmpeg`.
+>On Windows, `ffmpeg` must also be available in `PATH`.
 
 **Windows (tested for `ffmpeg` 8.0.1 on Windows 10):**<br>
   1. Download a Windows build from [ffmpeg.org/download.html](https://www.ffmpeg.org/download.html) (for example from `gyan.dev`)
      - Specifically download `ffmpeg-release-full.7z` for broadest codec coverage
-  3. Extract the archive to a permanent location, e.g. `C:\ffmpeg`
-  4. Add `C:\ffmpeg\bin` to the system `Path`:
+  2. Extract the archive to a permanent location, e.g. `C:\ffmpeg`
+  3. Add `C:\ffmpeg\bin` to the system `Path`:
      - Open Start, search for `Environment Variables`, open `Edit the system environment variables`
      - Click `Environment Variables...`
      - Under `System variables`, select `Path` > `Edit` > `New`
@@ -63,6 +65,11 @@ python gui/build.py
 **Linux (Debian/Ubuntu):**
 ```bash
 sudo apt-get install ffmpeg
+```
+
+**macOS:**
+```bash
+brew install ffmpeg
 ```
 
 ## Web Interface
