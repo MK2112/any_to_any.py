@@ -3,7 +3,7 @@ import re
 import time
 import logging
 import contextvars
-import pymupdf as pypdf
+from core.utils import pdf_backend as pypdf
 import utils.language_support as lang
 
 from pathlib import Path

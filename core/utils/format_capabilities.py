@@ -77,7 +77,8 @@ _FORMAT_MUXERS = {
 }
 
 _DOCUMENT_MODULES = (
-    "pymupdf",
+    "pypdfium2",
+    "pypdf",
     "docx",
     "pptx",
     "mammoth",
@@ -87,15 +88,16 @@ _DOCUMENT_MODULES = (
 )
 
 _DOCUMENT_REQUIREMENTS = {
-    "md": ("mammoth", "markdownify", "docx", "pptx", "pymupdf"),
-    "pdf": ("pymupdf",),
-    "docx": ("docx", "pymupdf"),
-    "pptx": ("pptx", "pymupdf"),
+    "md": ("mammoth", "markdownify", "docx", "pptx", "pypdf"),
+    "pdf": ("pypdfium2", "pypdf"),
+    "docx": ("docx", "pypdf"),
+    "pptx": ("pptx", "pypdf"),
     "srt": (),
 }
 
 _DEPENDENCY_NAMES = {
-    "pymupdf": "PyMuPDF",
+    "pypdfium2": "pypdfium2",
+    "pypdf": "pypdf",
     "docx": "python-docx",
     "pptx": "python-pptx",
     "mammoth": "mammoth",

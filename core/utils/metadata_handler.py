@@ -1,6 +1,8 @@
 import os
 import json
+import shutil
 import hashlib
+import builtins
 import subprocess
 
 from pathlib import Path
@@ -140,26 +142,12 @@ _OOXML_EMPTY_PARTS = {
     ).encode("utf-8"),
 }
 
-# Tag names understood by every audio backend (extracted under these names
-# from the source file) and native key each backend stores them under
 _COMMON_AUDIO_TAGS = ("title", "artist", "album", "date")
 _ID3_COMMON_FRAMES = {
     "title": "TIT2",
     "artist": "TPE1",
     "album": "TALB",
     "date": "TDRC",
-}
-_MP4_COMMON_ATOMS = {
-    "title": "\xa9nam",
-    "artist": "\xa9ART",
-    "album": "\xa9alb",
-    "date": "\xa9day",
-}
-_ASF_COMMON_ATTRS = {
-    "title": "Title",
-    "artist": "Author",
-    "album": "WM/AlbumTitle",
-    "date": "WM/Year",
 }
 _AUDIO_TAG_ALIASES = {
     "author": "artist",
@@ -170,24 +158,236 @@ _AUDIO_TAG_ALIASES = {
     "\xa9alb": "album",
     "\xa9day": "date",
 }
-_ID3_TAG_NAMES = {frame: name for name, frame in _ID3_COMMON_FRAMES.items()}
+
+
+def _ffmpeg_executable() -> str:
+    try:
+        from core.utils.format_capabilities import _ffmpeg_executable as _resolve
+
+        return _resolve() or "ffmpeg"
+    except Exception:
+        return "ffmpeg"
+
+
+def _read_audio_tags(file_path: str) -> dict:
+    tags = {}
+    try:
+        from tinytag import TinyTag
+
+        tag = TinyTag.get(file_path)
+        for name in ("title", "artist", "album", "year"):
+            value = getattr(tag, name, None)
+            if value:
+                tags["date" if name == "year" else name] = str(value)
+    except Exception:
+        pass
+    probe = shutil.which("ffprobe")
+    if probe is not None:
+        try:
+            result = subprocess.run(
+                [probe, "-v", "error", "-show_format", "-of", "json", file_path],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if result.returncode == 0:
+                info = json.loads(result.stdout or "{}").get("format") or {}
+                for key, value in (info.get("tags") or {}).items():
+                    name = _AUDIO_TAG_ALIASES.get(str(key).lower(), str(key).lower())
+                    if not tags.get(name):
+                        tags[name] = str(value)
+        except Exception:
+            pass
+    return tags
+
+
+def _id3_frame(frame_id: str, text: str) -> bytes:
+    payload = b"\x03" + str(text).encode("utf-8")
+    return frame_id.encode("ascii") + len(payload).to_bytes(4, "big") + b"\x00\x00" + payload
+
+
+def _wav_id3_chunk(common: dict, custom: dict) -> bytes:
+    frames = b"".join(_id3_frame(_ID3_COMMON_FRAMES[key], value) for key, value in common.items())
+    for key, value in custom.items():
+        desc = str(key).encode("utf-8")
+        payload = b"\x03" + desc + b"\x00" + str(value).encode("utf-8")
+        frames += b"TXXX" + len(payload).to_bytes(4, "big") + b"\x00\x00" + payload
+    if not frames:
+        return b""
+    size = len(frames)
+    synchsafe = bytes(
+        ((size >> 21) & 0x7F, (size >> 14) & 0x7F, (size >> 7) & 0x7F, size & 0x7F)
+    )
+    tag = b"ID3\x04\x00\x00" + synchsafe + frames
+    return b"id3 " + len(tag).to_bytes(4, "little") + tag + (b"\x00" if len(tag) % 2 else b"")
+
+
+def _insert_wav_id3(file_path: str, common: dict, custom: dict) -> None:
+    chunk = _wav_id3_chunk(common, custom)
+    if not chunk:
+        return
+    with builtins.open(file_path, "rb") as source:
+        data = source.read()
+    if not data.startswith(b"RIFF") or data[8:12] != b"WAVE":
+        return
+    size = len(data) - 8 + len(chunk)
+    updated = data[:4] + size.to_bytes(4, "little") + data[8:12] + chunk + data[12:]
+    with builtins.open(file_path, "wb") as target:
+        target.write(updated)
+
+
+def _mp4_atom(kind: bytes, payload: bytes) -> bytes:
+    return (len(payload) + 8).to_bytes(4, "big") + kind + payload
+
+
+def _insert_mp4_custom_tags(file_path: str, custom: dict) -> None:
+    if not custom:
+        return
+    entries = []
+    for key, value in custom.items():
+        payload = b"\x00\x00\x00\x01" + b"\x00\x00\x00\x00" + str(value).encode("utf-8")
+        entries.append(
+            _mp4_atom(
+                b"----",
+                _mp4_atom(b"mean", b"\x00\x00\x00\x00com.apple.iTunes")
+                + _mp4_atom(b"name", b"\x00\x00\x00\x00" + str(key).encode("utf-8"))
+                + _mp4_atom(b"data", payload),
+            )
+        )
+    extra = b"".join(entries)
+
+    def find_ilst(start, end, path):
+        position = start
+        while position + 8 <= end:
+            size = int.from_bytes(data[position : position + 4], "big")
+            kind = bytes(data[position + 4 : position + 8])
+            if size < 8 or position + size > end:
+                return None
+            chain = path + [(position, size)]
+            if kind == b"ilst":
+                return chain
+            if kind in (b"moov", b"udta", b"meta"):
+                child_start = position + 8 + (4 if kind == b"meta" else 0)
+                found = find_ilst(child_start, position + size, chain)
+                if found:
+                    return found
+            position += size
+        return None
+
+    with builtins.open(file_path, "rb") as source:
+        data = bytearray(source.read())
+    chain = find_ilst(0, len(data), [])
+    if chain:
+        insert_at = chain[-1][0] + chain[-1][1]
+        data[insert_at:insert_at] = extra
+        for position, size in chain:
+            data[position : position + 4] = (size + len(extra)).to_bytes(4, "big")
+    else:
+        udta = _mp4_atom(
+            b"udta", _mp4_atom(b"meta", b"\x00\x00\x00\x00" + _mp4_atom(b"ilst", extra))
+        )
+        position = 0
+        while position + 8 <= len(data):
+            size = int.from_bytes(data[position : position + 4], "big")
+            if bytes(data[position + 4 : position + 8]) == b"moov":
+                payload = bytes(data[position + 8 : position + size]) + udta
+                replacement = _mp4_atom(b"moov", payload)
+                data[position : position + size] = replacement
+                break
+            position += size
+    with builtins.open(file_path, "wb") as target:
+        target.write(data)
+
+
+def _write_audio_tags(file_path: str, file_ext: str, common: dict, custom: dict) -> bool:
+    extension = Path(file_path).suffix or ".bin"
+    tmp_path = f"{os.path.splitext(file_path)[0]}.tags{extension}"
+    command = [
+        _ffmpeg_executable(),
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        file_path,
+        "-map",
+        "0",
+        "-c",
+        "copy",
+    ]
+    for key, value in list(common.items()) + list(custom.items()):
+        command.extend(["-metadata", f"{key}={value}"])
+    command.append(tmp_path)
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=120
+        )
+        if result.returncode != 0:
+            return False
+        os.replace(tmp_path, file_path)
+        if file_ext in ("wav", "aiff"):
+            _insert_wav_id3(file_path, common, custom)
+        if file_ext in ("m4a", "m4b"):
+            _insert_mp4_custom_tags(file_path, custom)
+        return True
+    except Exception:
+        return False
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def _strip_audio_tags(file_path: str) -> bool:
+    extension = Path(file_path).suffix or ".bin"
+    tmp_path = f"{os.path.splitext(file_path)[0]}.stripped{extension}"
+    try:
+        result = subprocess.run(
+            [
+                _ffmpeg_executable(),
+                "-y",
+                "-v",
+                "error",
+                "-i",
+                file_path,
+                "-map",
+                "0",
+                "-c",
+                "copy",
+                "-map_metadata",
+                "-1",
+                tmp_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if result.returncode != 0:
+            return False
+        os.replace(tmp_path, file_path)
+        return True
+    except Exception:
+        return False
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 class MetadataHandler:
-    # Metadata extraction, preservation, and tagging for converted files
-    # id3 (audio), exif (images), and custom tags
     def __init__(self, event_logger, locale: str = "English"):
         self.event_logger = event_logger
         self.locale = locale
         self.metadata_dir = None
 
     def set_metadata_dir(self, output_dir: str) -> None:
-        # Set dir to store metadata json files
         self.metadata_dir = os.path.join(output_dir, ".metadata")
         os.makedirs(self.metadata_dir, exist_ok=True)
 
     def extract_audio_metadata(self, file_path: str) -> dict:
-        # Extract metadata from audio files (id3 tags, basic info)
         metadata = {
             "format": "audio",
             "extracted_at": datetime.now().isoformat(),
@@ -200,7 +400,6 @@ class MetadataHandler:
             audio = None
             try:
                 audio = AudioFileClip(file_path)
-                # Extract basic audio properties
                 metadata["tags"]["duration"] = float(audio.duration)
                 metadata["tags"]["fps"] = int(audio.fps) if audio.fps else 48000
                 metadata["tags"]["nchannels"] = (
@@ -210,28 +409,7 @@ class MetadataHandler:
                 if audio is not None:
                     audio.close()
 
-            try:
-                from mutagen import File as MutagenFile
-
-                tags = MutagenFile(file_path, easy=True)
-                if tags is not None and tags.tags is not None:
-                    for key, value in tags.tags.items():
-                        name = _ID3_TAG_NAMES.get(
-                            key, str(key).lower()
-                        )
-                        name = _AUDIO_TAG_ALIASES.get(name, name)
-                        if hasattr(value, "text"):
-                            value = value.text[0] if value.text else ""
-                        elif isinstance(value, (list, tuple)):
-                            value = value[0] if value else ""
-                        try:
-                            metadata["tags"][name] = str(value)
-                        except Exception:
-                            pass
-            except ImportError:
-                pass
-            except Exception:
-                pass
+            metadata["tags"].update(_read_audio_tags(file_path))
 
         except Exception as e:
             self.event_logger.debug(
@@ -241,7 +419,6 @@ class MetadataHandler:
         return metadata
 
     def extract_image_metadata(self, file_path: str) -> dict:
-        # Extract metadata from image files (EXIF, basic info)
         metadata = {
             "format": "image",
             "extracted_at": datetime.now().isoformat(),
@@ -277,7 +454,6 @@ class MetadataHandler:
         return metadata
 
     def extract_document_metadata(self, file_path: str) -> dict:
-        # Extract metadata from document files (creation date, properties, etc)
         metadata = {
             "format": "document",
             "extracted_at": datetime.now().isoformat(),
@@ -285,7 +461,6 @@ class MetadataHandler:
         }
 
         try:
-            # File system metadata (universal)
             stat_info = os.stat(file_path)
             metadata["tags"]["created"] = datetime.fromtimestamp(
                 stat_info.st_ctime
@@ -294,13 +469,10 @@ class MetadataHandler:
                 stat_info.st_mtime
             ).isoformat()
             metadata["tags"]["size"] = stat_info.st_size
-
-            # Format-specific metadata
             file_ext = Path(file_path).suffix.lower().lstrip(".")
-
             if file_ext == "pdf":
                 try:
-                    import pymupdf as pypdf
+                    from core.utils import pdf_backend as pypdf
 
                     doc = pypdf.open(file_path)
                     metadata["tags"]["pages"] = len(doc)
@@ -386,7 +558,6 @@ class MetadataHandler:
         return metadata
 
     def extract_metadata(self, file_path: str, file_type: str) -> dict:
-        # Extract metadata based on file type
         extractor = {
             "audio": self.extract_audio_metadata,
             "image": self.extract_image_metadata,
@@ -404,8 +575,6 @@ class MetadataHandler:
     def save_metadata(
         self, file_path: str, metadata: dict, output_file_path: str
     ) -> str:
-        # Save metadata to json file in .metadata dir
-        # Returns path to metadata json file
         if self.metadata_dir is None:
             return None
         output_path = Path(output_file_path)
@@ -436,8 +605,6 @@ class MetadataHandler:
         return metadata
 
     def parse_custom_tags(self, tag_args: list) -> dict:
-        # Parse custom tag arguments in format: key:value key2:value2
-        # Returns a dictionary of custom tags
         custom_tags = {}
         if tag_args:
             for tag in tag_args:
@@ -447,7 +614,6 @@ class MetadataHandler:
         return custom_tags
 
     def load_metadata(self, metadata_file: str) -> dict:
-        # Load metadata from a JSON file
         try:
             with open(metadata_file, "r", encoding="utf-8") as f:
                 return json.load(f)
@@ -512,23 +678,9 @@ class MetadataHandler:
         return False
 
     def strip_metadata(self, file_path: str, file_type: str) -> bool:
-        #  Removes metadata from files:
-        #   id3 tags for audio,
-        #   exif for images,
-        #   document properties for pdf,docx,pptx,
-        #   container tags for movies
         try:
             if file_type == "audio":
-                try:
-                    from mutagen import File as MutagenFile
-
-                    audio_file = MutagenFile(file_path)
-                    if audio_file is not None and audio_file.tags is not None:
-                        audio_file.delete()
-                        return True
-                except ImportError:
-                    pass  # mutagen not installed
-                return False
+                return _strip_audio_tags(file_path)
             elif file_type == "image":
                 return self._strip_image_metadata(file_path)
             elif file_type == "document":
@@ -556,7 +708,7 @@ class MetadataHandler:
     def _strip_pdf_metadata(self, file_path: str) -> bool:
         tmp_path = f"{file_path}.strip.tmp"
         try:
-            import pymupdf as pypdf
+            from core.utils import pdf_backend as pypdf
 
             doc = pypdf.open(file_path)
             try:
@@ -615,7 +767,6 @@ class MetadataHandler:
                     pass
 
     def _strip_image_metadata(self, file_path: str) -> bool:
-        # Drop exif/xmp/comment metadata by re-encoding image
         try:
             from PIL import Image
 
@@ -1041,7 +1192,7 @@ def _apply_document_metadata(
         if not info:
             return False
 
-        import pymupdf as pypdf
+        from core.utils import pdf_backend as pypdf
 
         tmp_path = f"{file_path}.meta.tmp"
         doc = pypdf.open(file_path)
@@ -1153,76 +1304,18 @@ def _apply_movie_metadata(file_path: str, tags: dict, custom: dict) -> bool:
 
 
 def _apply_id3_tags(file_path: str, file_ext: str, common: dict, custom: dict) -> bool:
-    from mutagen.id3 import TIT2, TPE1, TALB, TDRC, TXXX
-
-    frame_cls = {"TIT2": TIT2, "TPE1": TPE1, "TALB": TALB, "TDRC": TDRC}
-    if file_ext == "mp3":
-        from mutagen.mp3 import MP3 as Loader
-    elif file_ext == "aiff":
-        from mutagen.aiff import AIFF as Loader
-    else:
-        from mutagen.wave import WAVE as Loader
-
-    audio = Loader(file_path)
-    if audio.tags is None:
-        audio.add_tags()
-    tags = audio.tags
-    for key, text in common.items():
-        frame_id = _ID3_COMMON_FRAMES[key]
-        tags.delall(frame_id)
-        tags.add(frame_cls[frame_id](encoding=3, text=[str(text)]))
-    for key, text in custom.items():
-        desc = str(key)
-        tags.delall(f"TXXX:{desc}")
-        tags.add(TXXX(encoding=3, desc=desc, text=[str(text)]))
-    audio.save()
-    return True
+    return _write_audio_tags(file_path, file_ext, common, custom)
 
 
 def _apply_vorbis_tags(
     file_path: str, file_ext: str, common: dict, custom: dict
 ) -> bool:
-    # Write tags into flac/ogg using Vorbis comments
-    if file_ext == "flac":
-        from mutagen.flac import FLAC as Loader
-    elif file_ext == "opus":
-        from mutagen.oggopus import OggOpus as Loader
-    elif file_ext == "spx":
-        from mutagen.oggspeex import OggSpeex as Loader
-    else:
-        from mutagen.oggvorbis import OggVorbis as Loader
-
-    audio = Loader(file_path)
-    for key, text in list(common.items()) + list(custom.items()):
-        try:
-            audio[str(key)] = str(text)
-        except Exception:
-            pass
-    audio.save()
-    return True
+    return _write_audio_tags(file_path, file_ext, common, custom)
 
 
 def _apply_mp4_tags(file_path: str, file_ext: str, common: dict, custom: dict) -> bool:
-    # Write tags into m4a using mp4 atoms (signature adapted, keep file_ext)
-    from mutagen.mp4 import MP4
-
-    audio = MP4(file_path)
-    for key, text in common.items():
-        audio[_MP4_COMMON_ATOMS[key]] = str(text)
-    for key, text in custom.items():
-        audio[f"----:com.apple.iTunes:{key}"] = [str(text).encode("utf-8")]
-    audio.save()
-    return True
+    return _write_audio_tags(file_path, file_ext, common, custom)
 
 
 def _apply_asf_tags(file_path: str, file_ext: str, common: dict, custom: dict) -> bool:
-    # Write tags into wma using asf (signature adapted, keep file_ext)
-    from mutagen.asf import ASF
-
-    audio = ASF(file_path)
-    for key, text in common.items():
-        audio[_ASF_COMMON_ATTRS[key]] = str(text)
-    for key, text in custom.items():
-        audio[str(key)] = str(text)
-    audio.save()
-    return True
+    return _write_audio_tags(file_path, file_ext, common, custom)

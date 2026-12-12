@@ -9,7 +9,7 @@ import threading
 import subprocess
 from pathlib import Path
 from dataclasses import dataclass, field
-from PyQt6.QtCore import (
+from PySide6.QtCore import (
     Qt,
     QEvent,
     QPointF,
@@ -18,9 +18,9 @@ from PyQt6.QtCore import (
     QTimer,
     QUrl,
     QMimeData,
-    pyqtSignal,
+    Signal,
 )
-from PyQt6.QtGui import (
+from PySide6.QtGui import (
     QBrush,
     QColor,
     QDrag,
@@ -31,7 +31,7 @@ from PyQt6.QtGui import (
     QPalette,
     QPen,
 )
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
     QListWidget,
@@ -249,7 +249,7 @@ class TimelineClip:
 
 
 class ThumbnailWorker(QThread):
-    thumbs_ready = pyqtSignal(str, str, object)  # clip_id, path, list[QImage]
+    thumbs_ready = Signal(str, str, object)  # clip_id, path, list[QImage]
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -345,7 +345,7 @@ class ThumbnailWorker(QThread):
 
 
 class WaveformWorker(QThread):
-    peaks_ready = pyqtSignal(
+    peaks_ready = Signal(
         str, str, object, float
     )  # clip_id, path, list[float], covered seconds
 
@@ -452,8 +452,8 @@ class WaveformWorker(QThread):
 
 
 class MediaPoolWidget(QListWidget):
-    media_dropped = pyqtSignal(list)
-    media_activated = pyqtSignal(MediaFile)
+    media_dropped = Signal(list)
+    media_activated = Signal(MediaFile)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -535,13 +535,13 @@ class MediaPoolWidget(QListWidget):
 
 
 class TimelineWidget(QWidget):
-    files_dropped = pyqtSignal(list, float, int)  # paths, start seconds, track
-    clip_activated = pyqtSignal(object)  # TimelineClip - double-clicked clip
-    selection_changed = pyqtSignal()
-    playhead_changed = pyqtSignal(float)
-    clips_changed = pyqtSignal()
-    status_message = pyqtSignal(str)
-    zoom_changed = pyqtSignal(float)
+    files_dropped = Signal(list, float, int)  # paths, start seconds, track
+    clip_activated = Signal(object)  # TimelineClip - double-clicked clip
+    selection_changed = Signal()
+    playhead_changed = Signal(float)
+    clips_changed = Signal()
+    status_message = Signal(str)
+    zoom_changed = Signal(float)
 
     def __init__(self, parent=None, locale="English"):
         super().__init__(parent)
@@ -634,7 +634,7 @@ class TimelineWidget(QWidget):
         super().resizeEvent(event)
 
     def sizeHint(self):
-        from PyQt6.QtCore import QSize
+        from PySide6.QtCore import QSize
 
         return QSize(760, 260)
 

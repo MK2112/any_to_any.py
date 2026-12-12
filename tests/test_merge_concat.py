@@ -432,10 +432,10 @@ def test_concat_images_without_framerate_uses_default(controller_instance, tmp_p
 
 
 def _document_inputs(tmp_path):
-    import pymupdf
+    from core.utils import pdf_backend as pypdf
 
     pdf = tmp_path / "doc.pdf"
-    document = pymupdf.open()
+    document = pypdf.open()
     document.new_page()
     document.save(str(pdf))
     document.close()

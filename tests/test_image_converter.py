@@ -1,7 +1,6 @@
 import os
 import sys
 import pytest
-import tempfile
 from pathlib import Path
 from unittest.mock import Mock, patch, mock_open, MagicMock
 
@@ -180,7 +179,6 @@ class TestImageConverter:
 
             mock_image_open.assert_called_once()
             mock_img.convert.assert_called_once_with("RGB")
-
 
     class TestErrorHandling:
         @patch("core.converter.image_converter.VideoFileClip")
@@ -388,12 +386,9 @@ class TestToHeic:
         out = tmp_path / "photo.heic"
         assert out.exists()
 
-
     def test_to_heic_converts_movies_and_gif_frames(self, monkeypatch, tmp_path):
         converter = ImageConverter(MagicMock(), MagicMock(), MagicMock(), "English")
-        monkeypatch.setattr(
-            "core.converter.image_converter.pillow_heif", object()
-        )
+        monkeypatch.setattr("core.converter.image_converter.pillow_heif", object())
         calls = []
         stills = []
         monkeypatch.setattr(
@@ -657,13 +652,13 @@ class TestDeleteAndLogAfterFrameConversion:
         self, tmp_path, caplog, method, format
     ):
         import logging
-        import pymupdf
+        from core.utils import pdf_backend as pypdf
 
         caplog.set_level(logging.INFO)
         converter = self._converter(f"pdf-{format}-delete-test")
 
         src = tmp_path / "pages.pdf"
-        pdf = pymupdf.open()
+        pdf = pypdf.open()
         pdf.new_page(width=72, height=72)
         pdf.new_page(width=72, height=72)
         pdf.save(str(src))
@@ -1067,12 +1062,12 @@ class TestManualProgressReporting:
 
     def test_pdf_to_frames_reports_each_page(self, tmp_path):
         import logging
-        import pymupdf
+        from core.utils import pdf_backend as pypdf
         from core.utils.file_handler import FileHandler
         from utils.prog_logger import ProgLogger
 
         src = tmp_path / "pages.pdf"
-        pdf = pymupdf.open()
+        pdf = pypdf.open()
         for _ in range(4):
             pdf.new_page(width=72, height=72)
         pdf.save(str(src))

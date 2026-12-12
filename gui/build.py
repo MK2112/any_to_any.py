@@ -7,7 +7,7 @@ import PyInstaller.__main__
 
 from PIL import Image
 from pathlib import Path
-from PyQt6.QtCore import QLibraryInfo
+from PySide6.QtCore import QLibraryInfo
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -107,6 +107,9 @@ def build_executable():
         if icon_path:
             common_exec_args.append(f"--icon={icon_path}")
         print("UPX disabled on Windows to avoid python DLL load failures.")
+    elif system == "Darwin":
+        # --windowed produces a .app bundle; UPX does not support Mach-O here.
+        common_exec_args.append("--onedir")
     else:
         common_exec_args.append("--onedir")
         upx_exclude = []
@@ -132,10 +135,10 @@ def build_executable():
 
     common_exec_args.extend(
         [
-            "--hidden-import=PyQt6",
+            "--hidden-import=PySide6",
             "--hidden-import=PIL",
             "--hidden-import=moviepy",
-            "--hidden-import=mutagen",
+            "--hidden-import=tinytag",
             "--collect-all=numpy",
             "--collect-all=imageio",
             "--hidden-import=imageio_ffmpeg",
@@ -144,9 +147,8 @@ def build_executable():
             "--hidden-import=mammoth",
             "--collect-all=reportlab",
             "--hidden-import=markdownify",
-            "--hidden-import=pymupdf",
-            "--exclude-module=pymupdf.layout",
-            "--exclude-module=pymupdf4llm",
+            "--hidden-import=pypdfium2",
+            "--hidden-import=pypdf",
         ]
     )
 
@@ -176,7 +178,7 @@ def build_executable():
                         f"--add-binary={plugins_path / plugin_dir}/*{path_sep}{plugin_dir}"
                     )
     except Exception as e:
-        print(f"Warning: Could not find PyQt6 plugins: {e}")
+        print(f"Warning: Could not find PySide6 plugins: {e}")
         print("The application might not work correctly without the plugins.")
 
     common_exec_args.append("gui/qt_app.py")
@@ -185,11 +187,11 @@ def build_executable():
     )  # system ffmpeg
     common_exec_args.extend(
         [
-            "--hidden-import=PyQt6.QtCore",
-            "--hidden-import=PyQt6.QtGui",
-            "--hidden-import=PyQt6.QtWidgets",
-            "--hidden-import=PyQt6.QtNetwork",
-            "--hidden-import=PyQt6.QtMultimedia",
+            "--hidden-import=PySide6.QtCore",
+            "--hidden-import=PySide6.QtGui",
+            "--hidden-import=PySide6.QtWidgets",
+            "--hidden-import=PySide6.QtNetwork",
+            "--hidden-import=PySide6.QtMultimedia",
         ]
     )
 

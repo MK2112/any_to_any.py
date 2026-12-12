@@ -9,9 +9,9 @@ import platform
 import threading
 import subprocess
 from pathlib import Path
-from PyQt6.QtCore import Qt, QObject, QThread, pyqtSignal, QTimer, QLocale
-from PyQt6.QtGui import QShortcut, QKeySequence, QIcon, QPixmap, QPainter, QColor
-from PyQt6.QtWidgets import (
+from PySide6.QtCore import Qt, QObject, QThread, Signal, QTimer, QLocale
+from PySide6.QtGui import QShortcut, QKeySequence, QIcon, QPixmap, QPainter, QColor
+from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QWidget,
@@ -102,7 +102,7 @@ def get_gui_system_locale():
 
 
 class UpdateCheckBridge(QObject):
-    update_available = pyqtSignal(str)
+    update_available = Signal(str)
 
 
 def start_update_check(bridge) -> None:
@@ -115,10 +115,10 @@ def start_update_check(bridge) -> None:
 
 
 class ConversionThread(QThread):
-    progress_updated = pyqtSignal(dict)
-    conversion_finished = pyqtSignal(str, str)  # job_id, output_dir
-    error_occurred = pyqtSignal(str)
-    conversion_cancelled = pyqtSignal(str)  # job_id
+    progress_updated = Signal(dict)
+    conversion_finished = Signal(str, str)  # job_id, output_dir
+    error_occurred = Signal(str)
+    conversion_cancelled = Signal(str)  # job_id
 
     def __init__(
         self,
@@ -321,7 +321,7 @@ class DropListWidget(QListWidget):
     # File list supporting external drops (files/folders) as well as internal
     # reordering; subclassing keeps Qt's virtual dispatch intact unlike
     # instance-level handler monkeypatching.
-    files_dropped = pyqtSignal(list)
+    files_dropped = Signal(list)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasUrls():
@@ -505,7 +505,7 @@ class MainWindow(QMainWindow):
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             renderer = None
             try:
-                from PyQt6.QtSvg import QSvgRenderer
+                from PySide6.QtSvg import QSvgRenderer
 
                 renderer = QSvgRenderer(bytearray(svg, encoding="utf-8"))
                 renderer.render(painter)
@@ -1129,7 +1129,7 @@ class MainWindow(QMainWindow):
         counts = []
         for pdf_file in pdf_files:
             try:
-                import pymupdf as pypdf
+                from core.utils import pdf_backend as pypdf
 
                 document = pypdf.open(pdf_file)
                 try:

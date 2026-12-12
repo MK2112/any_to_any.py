@@ -18,3 +18,6 @@ mammoth>=1.9.0
 reportlab>=4.2.0
 weasyprint>=65.1
 markdownify>=1.1.0
+
+# Test-only dependencies
+#pytest>=8.0.0

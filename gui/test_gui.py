@@ -450,10 +450,10 @@ def test_split_pattern_validation(main_window):
 
 
 def test_split_page_count_uses_single_pdf(main_window, tmp_path):
-    import pymupdf
+    from core.utils import pdf_backend as pypdf
 
     pdf_path = tmp_path / "ten.pdf"
-    document = pymupdf.open()
+    document = pypdf.open()
     for _ in range(10):
         document.new_page()
     document.save(str(pdf_path))
@@ -465,12 +465,12 @@ def test_split_page_count_uses_single_pdf(main_window, tmp_path):
 
 
 def test_split_page_count_uses_smallest_pdf(main_window, tmp_path):
-    import pymupdf
+    from core.utils import pdf_backend as pypdf
 
     paths = []
     for index, page_count in enumerate((3, 7)):
         pdf_path = tmp_path / f"doc{index}.pdf"
-        document = pymupdf.open()
+        document = pypdf.open()
         for _ in range(page_count):
             document.new_page()
         document.save(str(pdf_path))

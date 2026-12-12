@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import unicodedata
 import numpy as np
-import pymupdf as pypdf
+from core.utils import pdf_backend as pypdf
 
 from utils.category import Category
 from core.converter.doc_converter import DocumentConverter
@@ -673,7 +673,7 @@ class TestDocumentConverterEdgeCases:
         document_converter.to_subtitles(temp_output_dir, empty_paths, "srt", False)
         document_converter.to_office(temp_output_dir, empty_paths, "docx", False)
 
-    @patch("pymupdf.open")
+    @patch("core.utils.pdf_backend.open")
     def test_pdf_skip_existing_pdf(
         self, mock_pypdf_open, document_converter, temp_output_dir
     ):
@@ -928,7 +928,7 @@ def test_run_with_pdf_format_and_split_actually_splits(controller_instance, tmp_
 class TestDocumentConverterIntegration:
     # Integration tests that test multiple components together
     @patch("core.converter.image_converter.gif_to_frames")
-    @patch("pymupdf.open")
+    @patch("core.utils.pdf_backend.open")
     @patch("mammoth.convert_to_html")
     @patch("weasyprint.HTML")
     def test_docx_to_pdf_integration(

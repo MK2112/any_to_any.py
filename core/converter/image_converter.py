@@ -3,7 +3,7 @@ import sys
 import docx
 import pptx
 import threading
-import pymupdf as pypdf
+from core.utils import pdf_backend as pypdf
 import utils.language_support as lang
 
 from PIL import Image

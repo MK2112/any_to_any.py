@@ -114,76 +114,30 @@ def _probe_format(path):
 
 
 def _read_applied_tags(file_path, file_ext):
-    common_frames = {"title": "TIT2", "artist": "TPE1", "album": "TALB", "date": "TDRC"}
-    if file_ext in ("mp3", "wav"):
-        if file_ext == "mp3":
-            from mutagen.mp3 import MP3 as Loader
-        else:
-            from mutagen.wave import WAVE as Loader
-        id3 = Loader(file_path).tags
-        out = {}
-        for name, frame_id in common_frames.items():
-            frame = id3.get(frame_id)
-            if frame:
-                out[name] = str(frame.text[0])
-        for frame in id3.getall("TXXX"):
-            out[frame.desc] = str(frame.text[0])
-        return out
-
-    if file_ext in ("flac", "ogg"):
-        if file_ext == "flac":
-            from mutagen.flac import FLAC as Loader
-        else:
-            from mutagen.oggvorbis import OggVorbis as Loader
-        tags = Loader(file_path)
-        out = {}
-        for key in tags.keys():
-            values = tags[key]
-            out[key.lower()] = str(values[0] if isinstance(values, list) else values)
-        return out
-
-    if file_ext == "m4a":
-        from mutagen.mp4 import MP4
-
-        common_atoms = {
-            "title": "\xa9nam",
-            "artist": "\xa9ART",
-            "album": "\xa9alb",
-            "date": "\xa9day",
-        }
-        mp4 = MP4(file_path)
-        out = {}
-        for name, atom in common_atoms.items():
-            if atom in mp4:
-                out[name] = str(mp4[atom][0])
-        for key, values in mp4.items():
-            if key.startswith("----:"):
-                name = key.rsplit(":", 1)[-1]
-                payload = values[0]
-                out[name] = (
-                    bytes(payload).decode("utf-8")
-                    if isinstance(payload, bytes)
-                    else str(payload)
-                )
-        return out
-
-    from mutagen.asf import ASF
-
-    common_attrs = {
-        "title": "Title",
-        "artist": "Author",
-        "album": "WM/AlbumTitle",
-        "date": "WM/Year",
-    }
-    asf = ASF(file_path)
-    out = {}
-    for name, attr in common_attrs.items():
-        if attr in asf:
-            out[name] = str(asf[attr][0])
-    for key in asf.keys():
-        if key not in common_attrs.values():
-            out[key] = str(asf[key][0])
-    return out
+    result = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-show_format",
+            "-show_streams",
+            "-of",
+            "json",
+            str(file_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return {}
+    data = json.loads(result.stdout or "{}")
+    tags = {}
+    sources = [data.get("format") or {}] + list(data.get("streams") or [])
+    for source in sources:
+        for key, value in (source.get("tags") or {}).items():
+            tags[str(key).lower()] = str(value)
+    return tags
 
 
 @pytest.fixture
@@ -473,17 +427,15 @@ class TestMetadataApplication:
             },
         }
 
-        # Test that method handles the file without raising exception
-        # Actual behavior depends on mutagen availability
         try:
             result = metadata_handler.apply_metadata_to_file(str(audio_file), metadata)
             # Should return boolean without raising
             assert isinstance(result, bool)
         except ImportError:
-            # Acceptable if mutagen not installed
             pass
 
     @requires_ffmpeg
+    @requires_ffprobe
     @pytest.mark.parametrize("file_ext", AUDIO_CONTAINERS)
     def test_apply_metadata_writes_native_backend_tags(
         self, metadata_handler, tmp_path, file_ext
@@ -518,6 +470,7 @@ class TestMetadataApplication:
             assert written.get(name) == value, (file_ext, name, written)
 
     @requires_ffmpeg
+    @requires_ffprobe
     @pytest.mark.parametrize("file_ext", AUDIO_CONTAINERS)
     def test_apply_metadata_skips_technical_tag_values(
         self, metadata_handler, tmp_path, file_ext
@@ -545,11 +498,8 @@ class TestMetadataApplication:
         assert "nchannels" not in written
 
     @requires_ffmpeg
-    def test_apply_mp3_tags_readable_through_easyid3(self, metadata_handler, tmp_path):
-        # Regression: mp3 tags were previously written as raw ID3 frame ids
-        # through EasyID3, which rejects them, so nothing was ever applied.
-        from mutagen.easyid3 import EasyID3
-
+    @requires_ffprobe
+    def test_apply_mp3_tags_readable_through_ffprobe(self, metadata_handler, tmp_path):
         audio_file = _make_audio_file(tmp_path, "mp3", "easy")
         metadata = {
             "format": "audio",
@@ -559,9 +509,9 @@ class TestMetadataApplication:
         result = metadata_handler.apply_metadata_to_file(str(audio_file), metadata)
         assert result is True
 
-        easy = EasyID3(str(audio_file))
-        assert easy["title"] == ["Petit Fleur"]
-        assert easy["artist"] == ["Sidney Bechet"]
+        written = _read_applied_tags(str(audio_file), "mp3")
+        assert written.get("title") == "Petit Fleur"
+        assert written.get("artist") == "Sidney Bechet"
 
     @requires_ffmpeg
     def test_apply_metadata_without_tags_is_noop(self, metadata_handler, tmp_path):
@@ -575,6 +525,7 @@ class TestMetadataApplication:
         assert audio_file.read_bytes() == before
 
     @requires_ffmpeg
+    @requires_ffprobe
     def test_apply_custom_tags_only(self, metadata_handler, tmp_path):
         # A user-provided tag alone (no extracted tags) must reach the file
         audio_file = _make_audio_file(tmp_path, "ogg", "custom_only")
@@ -724,7 +675,7 @@ class TestIntegrationWithController:
     def test_strip_meta_image_to_pdf_clears_pdf_metadata(
         self, controller_instance, tmp_path
     ):
-        import pymupdf as pypdf
+        from core.utils import pdf_backend as pypdf
 
         pdf_path = tmp_path / "out.pdf"
         doc = pypdf.open()
@@ -1021,10 +972,10 @@ class TestDocumentMetadataStripping:
         )
 
     def test_strip_pdf_removes_info_and_xmp(self, metadata_handler, tmp_path):
-        import pymupdf
+        from core.utils import pdf_backend as pypdf
 
         pdf_file = tmp_path / "secret.pdf"
-        doc = pymupdf.open()
+        doc = pypdf.open()
         doc.new_page().insert_text((72, 72), "Visible page text")
         doc.set_metadata(
             {
@@ -1043,7 +994,7 @@ class TestDocumentMetadataStripping:
         result = metadata_handler.strip_metadata(str(pdf_file), "document")
         assert result is True
 
-        stripped = pymupdf.open(pdf_file)
+        stripped = pypdf.open(pdf_file)
         try:
             for key in (
                 "title",
@@ -1068,10 +1019,10 @@ class TestDocumentMetadataStripping:
     ):
         # pdf written by another tool keeps its properties in the trailer
         # info dictionary, which has to be blanked as well
-        import pymupdf
+        from core.utils import pdf_backend as pypdf
 
         pdf_file = tmp_path / "foreign.pdf"
-        doc = pymupdf.open()
+        doc = pypdf.open()
         doc.new_page().insert_text((72, 72), "Foreign page text")
         doc.xref_set_key(doc.pdf_catalog(), "Info", "null")
         doc.xref_set_key(
@@ -1086,7 +1037,7 @@ class TestDocumentMetadataStripping:
         result = metadata_handler.strip_metadata(str(pdf_file), "document")
         assert result is True
 
-        stripped = pymupdf.open(pdf_file)
+        stripped = pypdf.open(pdf_file)
         try:
             for key in ("title", "author", "producer"):
                 assert stripped.metadata.get(key, "") == ""

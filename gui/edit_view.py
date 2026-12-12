@@ -5,8 +5,8 @@ import json
 import time
 
 from pathlib import Path
-from PyQt6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
-from PyQt6.QtCore import (
+from PySide6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
+from PySide6.QtCore import (
     QByteArray,
     QMimeData,
     Qt,
@@ -14,18 +14,18 @@ from PyQt6.QtCore import (
     QTimer,
     QThread,
     QUrl,
-    pyqtSignal,
+    Signal,
 )
 
 try:
-    from PyQt6.QtMultimedia import QAudioOutput, QMediaPlayer
+    from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 
     _HAS_MULTIMEDIA = True
 except Exception:
     QAudioOutput = QMediaPlayer = None
     _HAS_MULTIMEDIA = False
 
-from PyQt6.QtWidgets import (
+from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QCheckBox,
@@ -84,7 +84,7 @@ class _TimelineStateCommand(QUndoCommand):
 
 
 class MediaProbeWorker(QThread):
-    media_ready = pyqtSignal(str, float)
+    media_ready = Signal(str, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)

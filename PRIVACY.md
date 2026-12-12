@@ -99,9 +99,7 @@ subject to [GitHub's privacy statement](https://docs.github.com/en/site-policy/p
 
 ## Third-Party Components
 
-any_to_any.py relies on external libraries and tools (FFmpeg, MoviePy, Pillow, PyMuPDF, Flask,
-PyQt6, and others). Their behavior is outside the control of this project. Refer to their
-respective privacy documentation.
+any_to_any.py relies on external libraries and tools (FFmpeg, MoviePy, Pillow, Flask, and others). Their behavior is outside the control of this project. Refer to their respective privacy documentation.
 
 ## Data Retention and Deletion
 

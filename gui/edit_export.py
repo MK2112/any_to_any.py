@@ -12,7 +12,7 @@ from gui.timeline import media_kind
 from utils.category import Category
 from proglog import ProgressBarLogger
 from core.controller import Controller
-from PyQt6.QtCore import QThread, pyqtSignal
+from PySide6.QtCore import QThread, Signal
 from core.utils.file_handler import ConversionCancelled, FFmpegProcessTracker
 
 
@@ -339,10 +339,10 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
 
 
 class EditExportThread(QThread):
-    progress_updated = pyqtSignal(dict)
-    edit_finished = pyqtSignal(str, str, bool)  # job_id, output_dir, produced_files
-    error_occurred = pyqtSignal(str)
-    edit_cancelled = pyqtSignal(str)
+    progress_updated = Signal(dict)
+    edit_finished = Signal(str, str, bool)  # job_id, output_dir, produced_files
+    error_occurred = Signal(str)
+    edit_cancelled = Signal(str)
 
     def __init__(self, job: dict):
         super().__init__()
