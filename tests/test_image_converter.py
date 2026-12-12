@@ -352,6 +352,7 @@ class TestSaveFormat:
 
 class TestToHeic:
     def test_jpeg_to_heic(self, tmp_path):
+        pytest.importorskip("pillow_heif", exc_type=ImportError)
         import numpy as np
         from PIL import Image
 
@@ -437,7 +438,8 @@ class TestHeicToFrames:
     @pytest.fixture
     def heic_src(self, tmp_path):
         import numpy as np
-        import pillow_heif
+
+        pillow_heif = pytest.importorskip("pillow_heif", exc_type=ImportError)
         from PIL import Image
 
         pillow_heif.register_heif_opener()
@@ -499,7 +501,8 @@ class TestHeicToBmpAndWebp:
     @pytest.fixture
     def heic_src(self, tmp_path):
         import numpy as np
-        import pillow_heif
+
+        pillow_heif = pytest.importorskip("pillow_heif", exc_type=ImportError)
         from PIL import Image
 
         pillow_heif.register_heif_opener()
@@ -1335,6 +1338,7 @@ class TestAlphaHandling:
             assert min(result.getpixel((1, 1))) > 220
 
     def test_rgba_png_to_heic_keeps_alpha(self, tmp_path):
+        pytest.importorskip("pillow_heif", exc_type=ImportError)
         from PIL import Image
 
         self._rgba_source(tmp_path)
