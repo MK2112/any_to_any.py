@@ -15,11 +15,16 @@ jobs:
             artifact_path: dist/AnyToAny/AnyToAny.exe
             artifact_upload_path: dist/AnyToAny-windows.zip
             artifact_name: AnyToAny-windows
-            python_version: '3.11'
+            python_version: '3.12'
           - os: ubuntu-22.04
             artifact_path: dist/AnyToAny/AnyToAny
             artifact_upload_path: dist/AnyToAny-linux.tar.gz
             artifact_name: AnyToAny-linux
+            python_version: '3.12'
+          - os: macos-latest
+            artifact_path: dist/AnyToAny/AnyToAny.app
+            artifact_upload_path: dist/AnyToAny-macos.zip
+            artifact_name: AnyToAny-macos
             python_version: '3.12'
 
     steps:
@@ -35,6 +40,10 @@ jobs:
       - name: Install ffmpeg (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ffmpeg libegl1
+
+      - name: Install ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
 
       - name: Install ffmpeg (Windows)
         if: runner.os == 'Windows'
@@ -64,6 +73,12 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements_build.txt -r requirements_gui.txt
 
+      - name: Install Python dependencies (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements_gui.txt
+
       - name: Pin PyInstaller (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -82,13 +97,17 @@ jobs:
         if: runner.os == 'Linux'
         run: tar -czf dist/AnyToAny-linux.tar.gz -C dist AnyToAny
 
-      - name: Assert no bundled ffmpeg binary (Linux)
-        if: runner.os == 'Linux'
+      - name: Package macOS build
+        if: runner.os == 'macOS'
+        run: cd dist && zip -qry AnyToAny-macos.zip AnyToAny
+
+      - name: Assert no bundled ffmpeg binary (Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
         run: |
           matches=$(find dist -type f \( \
             -iname 'ffmpeg' -o -iname 'ffprobe' -o \
-            -iname 'ffmpeg-*' -o -iname 'ffprobe-*' -o \
-            -iname 'ffmpeg.exe' -o -iname 'ffprobe.exe' \) -print)
+            -iname 'ffmpeg-*' -o -iname 'ffprobe-*' \) -print)
           if [ -n "$matches" ]; then
             echo 'Unexpected bundled ffmpeg binary found in dist/'
             echo "$matches"
@@ -149,6 +168,13 @@ jobs:
           ls -lh "${{ matrix.artifact_path }}"
           sha256sum "${{ matrix.artifact_path }}"
 
+      - name: Validate artifact (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          test -d "${{ matrix.artifact_path }}"
+          test -s "${{ matrix.artifact_upload_path }}"
+          shasum -a 256 "${{ matrix.artifact_upload_path }}"
+
       - name: Validate artifact (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -160,9 +186,6 @@ jobs:
           $item | Format-List Name,Length,LastWriteTime
           Get-FileHash $path -Algorithm SHA256
 
-      # GitHub always wraps artifact downloads in a .zip, so the artifact name
-      # deliberately has no extension: the download is AnyToAny-linux.zip /
-      # AnyToAny-windows.zip containing the real .tar.gz / .zip archive.
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
