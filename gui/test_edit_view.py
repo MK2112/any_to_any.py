@@ -6,16 +6,16 @@ from unittest.mock import patch
 from types import SimpleNamespace
 from contextlib import nullcontext
 
-from PyQt6.QtTest import QTest
-from PyQt6.QtGui import QDropEvent
-from PyQt6.QtCore import QMimeData, QEvent, QPointF, Qt, QUrl
+from PySide6.QtTest import QTest
+from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QMimeData, QEvent, QPointF, Qt, QUrl
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 
 @pytest.fixture
 def qapp():
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
 
     app = QApplication.instance()
     if app is None:
@@ -277,7 +277,7 @@ def test_build_steps_split_merge_trim(tmp_path):
 
 
 def _run_export(qapp, job):
-    from PyQt6.QtCore import Qt
+    from PySide6.QtCore import Qt
     from gui.edit_export import EditExportThread
 
     runs = []
@@ -359,7 +359,7 @@ def test_export_thread_passes_cli_only_features(qapp, tmp_path):
 def test_export_thread_cancellation(qapp, tmp_path):
     import time
     import threading
-    from PyQt6.QtCore import Qt
+    from PySide6.QtCore import Qt
     from gui.edit_export import EditExportThread
     from core.utils.file_handler import ConversionCancelled
 
@@ -607,7 +607,7 @@ def test_add_track_button(main_window):
 
 
 def test_timeline_render_with_markers_and_clips(main_window):
-    from PyQt6.QtGui import QPixmap
+    from PySide6.QtGui import QPixmap
 
     ev = main_window.edit_view
     ev.timeline.add_media(_media("/a.wav", 8.0), start=0, track=0)
@@ -705,7 +705,7 @@ def test_group_move_snaps_as_one_and_preserves_spacing(main_window):
 
 
 def test_double_click_clip_focuses_properties(main_window, qapp):
-    from PyQt6.QtGui import QMouseEvent
+    from PySide6.QtGui import QMouseEvent
 
     main_window.show()
     qapp.setActiveWindow(main_window)
@@ -738,7 +738,7 @@ def test_double_click_clip_focuses_properties(main_window, qapp):
 
 
 def test_double_click_empty_timeline_moves_playhead(main_window):
-    from PyQt6.QtGui import QMouseEvent
+    from PySide6.QtGui import QMouseEvent
 
     ev = main_window.edit_view
     ev.timeline.add_media(_media("/a.wav", 8.0), start=0, track=0)
@@ -1151,7 +1151,7 @@ def test_adjacent_clips_do_not_trigger_auto_mode(main_window):
 
 
 def test_copy_paste_clips_preserves_trims_and_relative_positions(main_window, tmp_path):
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
     from gui.edit_view import CLIP_MIME
 
     QApplication.clipboard().clear()
@@ -1188,7 +1188,7 @@ def test_copy_paste_clips_preserves_trims_and_relative_positions(main_window, tm
 
 
 def test_copy_without_selection_and_paste_without_clips(main_window):
-    from PyQt6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication
 
     QApplication.clipboard().clear()
     ev = main_window.edit_view
@@ -1458,7 +1458,7 @@ def test_export_disables_and_restores_editing_controls(main_window, qapp, tmp_pa
 
 
 def test_render_buttons_match_convert_view(main_window):
-    from PyQt6.QtWidgets import QHBoxLayout
+    from PySide6.QtWidgets import QHBoxLayout
     from gui.qt_app import STYLE_CANCEL_BTN, STYLE_CONVERT_BTN
 
     ev = main_window.edit_view
@@ -1585,7 +1585,7 @@ def test_undo_redo_restores_timeline(main_window):
 def test_save_load_timeline_preserves_export_settings(main_window, tmp_path):
     from unittest.mock import patch
 
-    from PyQt6.QtWidgets import QFileDialog
+    from PySide6.QtWidgets import QFileDialog
 
     ev = main_window.edit_view
     ev.timeline.add_media(_media("/a.wav", 5.0), start=0, track=0)
@@ -1620,7 +1620,7 @@ def test_save_load_timeline_preserves_export_settings(main_window, tmp_path):
 
 
 def test_save_load_timeline_file(main_window, tmp_path):
-    from PyQt6.QtWidgets import QFileDialog
+    from PySide6.QtWidgets import QFileDialog
 
     ev = main_window.edit_view
     ev.timeline.add_media(_media("/a.wav", 5.0), start=2.0, track=1)
@@ -1861,8 +1861,8 @@ def test_timeline_scrollbars_follow_latest_clip_and_track_count(main_window):
 
 
 def test_timeline_follows_application_palette(qapp):
-    from PyQt6.QtCore import QCoreApplication, QEvent
-    from PyQt6.QtGui import QColor, QPalette
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QColor, QPalette
     from gui.timeline import TimelineWidget, _ui_colors
 
     original = qapp.palette()
@@ -1895,7 +1895,7 @@ def test_timeline_follows_application_palette(qapp):
 
 
 def test_thumbnail_worker_samples_movie_frames():
-    from PyQt6.QtGui import QColor, QImage
+    from PySide6.QtGui import QColor, QImage
     from gui.timeline import ThumbnailWorker
 
     def fake_popen(command, **kwargs):
