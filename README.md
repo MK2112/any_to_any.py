@@ -50,7 +50,7 @@ python gui/build.py
 >[!NOTE]
 >The standalone binaries do not come with bundled `ffmpeg`.
 >They instead rely on a system-installed `ffmpeg`.
->On Windows, `ffmpeg` must also be available in `PATH`.
+>On Windows, `ffmpeg` must also be available via the `PATH`.
 
 **Windows (tested for `ffmpeg` 8.0.1 on Windows 10):**<br>
   1. Download a Windows build from [ffmpeg.org/download.html](https://www.ffmpeg.org/download.html) (for example from `gyan.dev`)
