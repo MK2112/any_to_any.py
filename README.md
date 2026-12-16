@@ -32,7 +32,7 @@
 - Merge, concatenate, or extract as easily as with the CLI/web
 - Multi-language support
 
-You can access the GUI via the [pre-packaged binaries](https://github.com/MK2112/any_to_any.py/releases/latest).
+You can use the GUI via the [pre-packaged binaries](https://github.com/MK2112/any_to_any.py/releases/latest).
 Alternatively, run the GUI directly from source:
 
 ```bash
