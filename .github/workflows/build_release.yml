@@ -22,7 +22,7 @@ jobs:
             artifact_name: AnyToAny-linux
             python_version: '3.12'
           - os: macos-latest
-            artifact_path: dist/AnyToAny/AnyToAny.app
+            artifact_path: dist/AnyToAny.app
             artifact_upload_path: dist/AnyToAny-macos.zip
             artifact_name: AnyToAny-macos
             python_version: '3.12'
@@ -99,7 +99,7 @@ jobs:
 
       - name: Package macOS build
         if: runner.os == 'macOS'
-        run: cd dist && zip -qry AnyToAny-macos.zip AnyToAny
+        run: cd dist && zip -qry AnyToAny-macos.zip AnyToAny.app
 
       - name: Assert no bundled ffmpeg binary (Linux/macOS)
         if: runner.os != 'Windows'
