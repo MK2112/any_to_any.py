@@ -256,21 +256,38 @@ def _insert_mp4_custom_tags(file_path: str, custom: dict) -> None:
         )
     extra = b"".join(entries)
 
+    def _read_box(position, end):
+        if position + 8 > end:
+            return None, None, None
+        size = int.from_bytes(data[position : position + 4], "big")
+        kind = bytes(data[position + 4 : position + 8])
+        header = 8
+        if size == 0:
+            size = end - position
+        elif size == 1:
+            if position + 16 > end:
+                return None, None, None
+            size = int.from_bytes(data[position + 8 : position + 16], "big")
+            header = 16
+        if size < header or position + size > end:
+            return None, None, None
+        return size, kind, header
+
     def find_ilst(start, end, path):
         position = start
         while position + 8 <= end:
-            size = int.from_bytes(data[position : position + 4], "big")
-            kind = bytes(data[position + 4 : position + 8])
-            if size < 8 or position + size > end:
+            size, kind, header = _read_box(position, end)
+            if size is None:
                 return None
-            chain = path + [(position, size)]
-            if kind == b"ilst":
-                return chain
-            if kind in (b"moov", b"udta", b"meta"):
-                child_start = position + 8 + (4 if kind == b"meta" else 0)
-                found = find_ilst(child_start, position + size, chain)
-                if found:
-                    return found
+            if header == 8:
+                chain = path + [(position, size)]
+                if kind == b"ilst":
+                    return chain
+                if kind in (b"moov", b"udta", b"meta"):
+                    child_start = position + header + (4 if kind == b"meta" else 0)
+                    found = find_ilst(child_start, position + size, chain)
+                    if found:
+                        return found
             position += size
         return None
 
@@ -288,8 +305,10 @@ def _insert_mp4_custom_tags(file_path: str, custom: dict) -> None:
         )
         position = 0
         while position + 8 <= len(data):
-            size = int.from_bytes(data[position : position + 4], "big")
-            if bytes(data[position + 4 : position + 8]) == b"moov":
+            size, kind, header = _read_box(position, len(data))
+            if size is None:
+                break
+            if kind == b"moov" and header == 8:
                 payload = bytes(data[position + 8 : position + size]) + udta
                 replacement = _mp4_atom(b"moov", payload)
                 data[position : position + size] = replacement
@@ -475,12 +494,14 @@ class MetadataHandler:
                     from core.utils import pdf_backend as pypdf
 
                     doc = pypdf.open(file_path)
-                    metadata["tags"]["pages"] = len(doc)
-                    if doc.metadata:
-                        for key, value in doc.metadata.items():
-                            if value:
-                                metadata["tags"][key] = str(value)
-                    doc.close()
+                    try:
+                        metadata["tags"]["pages"] = len(doc)
+                        if doc.metadata:
+                            for key, value in doc.metadata.items():
+                                if value:
+                                    metadata["tags"][key] = str(value)
+                    finally:
+                        doc.close()
                 except Exception as e:
                     self.event_logger.debug(f"Could not extract PDF metadata: {e}")
 
@@ -1171,6 +1192,7 @@ def _apply_document_metadata(
     custom = custom or {}
 
     if file_ext == "pdf":
+        key_map = {key.lower(): key for key in _PDF_METADATA_KEYS}
         info = {}
         for key in _PDF_METADATA_KEYS:
             value = tags.get(key)
@@ -1181,11 +1203,14 @@ def _apply_document_metadata(
                         break
             if value not in (None, ""):
                 info[key] = str(value)
-        extra = {
-            key: value
-            for key, value in custom.items()
-            if str(key).lower() not in _PDF_METADATA_KEYS
-        }
+        extra = {}
+        for key, value in custom.items():
+            canonical = key_map.get(str(key).lower())
+            if canonical is not None:
+                if value not in (None, ""):
+                    info[canonical] = str(value)
+            else:
+                extra[key] = value
         if extra:
             addition = " ".join(f"{key}:{value}" for key, value in extra.items())
             info["keywords"] = f"{info.get('keywords', '')} {addition}".strip()
@@ -1222,11 +1247,14 @@ def _apply_document_metadata(
             name = str(key).lower()
             if name in _OOXML_METADATA_KEYS and value not in (None, ""):
                 properties[name] = str(value)
-        extra = {
-            key: value
-            for key, value in custom.items()
-            if str(key).lower() not in _OOXML_METADATA_KEYS
-        }
+        extra = {}
+        for key, value in custom.items():
+            name = str(key).lower()
+            if name in _OOXML_METADATA_KEYS:
+                if value not in (None, ""):
+                    properties[name] = str(value)
+            else:
+                extra[key] = value
         if extra:
             addition = " ".join(f"{key}:{value}" for key, value in extra.items())
             properties["keywords"] = (

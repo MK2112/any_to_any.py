@@ -134,17 +134,19 @@ class Page:
 
     def get_pixmap(self, **kwargs):
         path = self._document._path
-        if path is None:
+        if path is None or self._document._dirty:
             buffer = io.BytesIO()
             writer = _pypdf.PdfWriter()
             writer.add_page(self._page)
             writer.write(buffer)
             buffer.seek(0)
             pdf = pdfium.PdfDocument(buffer, autoclose=True)
+            page_index = 0
         else:
             pdf = pdfium.PdfDocument(path)
+            page_index = self.index
         try:
-            bitmap = pdf[self.index].render(scale=float(kwargs.get("matrix", 1)) or 1)
+            bitmap = pdf[page_index].render(scale=float(kwargs.get("matrix", 1)) or 1)
             image = bitmap.to_pil().convert("RGB")
             return Pixmap(csRGB, image.width, image.height, image.tobytes())
         finally:
@@ -156,7 +158,7 @@ class Page:
     def get_images(self, full=False):
         found = []
         for index, _ in enumerate(getattr(self._page, "images", [])):
-            found.append(((self.index + 1) * 1000 + index + 1,))
+            found.append((self._document._register_image(self.index, index),))
         return found
 
     def _overlay(self, draw):
@@ -166,6 +168,7 @@ class Page:
         pdf.save()
         buffer.seek(0)
         self._page.merge_page(_pypdf.PdfReader(buffer).pages[0])
+        self._document._dirty = True
 
     def insert_text(self, point, text, fontsize=12, fontname="Helvetica", **kwargs):
         x, y = point
@@ -220,12 +223,34 @@ class Page:
 class Document:
     def __init__(self, path=None):
         self._path = os.fspath(path) if path is not None else None
+        self._dirty = False
+        self._image_xrefs = {}
+        self._xref_images = {}
         if path is None:
             self._writer = _pypdf.PdfWriter()
             self._reader = None
         else:
             self._reader = _pypdf.PdfReader(self._path)
             self._writer = None
+
+    def _register_image(self, page_index, image_index):
+        key = (page_index, image_index)
+        xref = self._image_xrefs.get(key)
+        if xref is None:
+            xref = len(self._xref_images) + 1
+            self._image_xrefs[key] = xref
+            self._xref_images[xref] = key
+        return xref
+
+    def _ensure_writer(self, copy_metadata=True):
+        if self._writer is None:
+            writer = _pypdf.PdfWriter()
+            for page in self._reader.pages:
+                writer.add_page(page)
+            if copy_metadata and self._reader.metadata:
+                writer.add_metadata(dict(self._reader.metadata))
+            self._writer, self._reader = writer, None
+        self._dirty = True
 
     def __enter__(self):
         return self
@@ -260,12 +285,7 @@ class Document:
         return self[index]
 
     def new_page(self, width=None, height=None, **kwargs):
-        if self._writer is None:
-            # Switching from a reader to a writer keeps existing pages.
-            writer = _pypdf.PdfWriter()
-            for page in self._reader.pages:
-                writer.add_page(page)
-            self._writer, self._reader = writer, None
+        self._ensure_writer()
         return Page(
             self,
             self._writer.add_blank_page(
@@ -277,17 +297,17 @@ class Document:
     def insert_pdf(self, source, from_page=0, to_page=None, **kwargs):
         pages = source._reader.pages if source._reader is not None else source._writer.pages
         end = len(pages) if to_page is None else min(to_page + 1, len(pages))
-        if self._writer is None:
-            writer = _pypdf.PdfWriter()
-            for page in self._reader.pages:
-                writer.add_page(page)
-            self._writer, self._reader = writer, None
+        self._ensure_writer()
         for page in pages[from_page:end]:
             self._writer.add_page(page)
 
     def extract_image(self, xref):
         encoded = int(xref)
-        page_index, image_index = divmod(encoded - 1, 1000)
+        location = self._xref_images.get(encoded)
+        if location is None:
+            page_index, image_index = divmod(encoded - 1, 1000)
+        else:
+            page_index, image_index = location
         pages = self._reader.pages if self._reader is not None else self._writer.pages
         image = pages[page_index].images[image_index]
         data = image.data
@@ -297,11 +317,12 @@ class Document:
         return {"image": data, "ext": ext}
 
     def set_metadata(self, info):
-        if self._writer is None:
-            writer = _pypdf.PdfWriter()
-            for page in self._reader.pages:
-                writer.add_page(page)
-            self._writer, self._reader = writer, None
+        self._ensure_writer(copy_metadata=False)
+        info_obj = getattr(self._writer, "_info", None)
+        if info_obj is not None:
+            target = info_obj.get_object() if hasattr(info_obj, "get_object") else info_obj
+            if hasattr(target, "clear"):
+                target.clear()
         clean = {
             _meta_key(key): "" if value is None else str(value)
             for key, value in dict(info).items()
@@ -335,7 +356,14 @@ class Document:
                 writer.add_page(page)
             if self._reader.metadata:
                 writer.add_metadata(dict(self._reader.metadata))
-        with builtins.open(os.fspath(path), "wb") as output:
+        target = os.fspath(path)
+        if self._path is not None and os.path.abspath(target) == os.path.abspath(self._path):
+            buffer = io.BytesIO()
+            writer.write(buffer)
+            with builtins.open(target, "wb") as output:
+                output.write(buffer.getvalue())
+            return
+        with builtins.open(target, "wb") as output:
             writer.write(output)
 
     def close(self):

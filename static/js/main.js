@@ -183,7 +183,6 @@ function submitForm(endpoint) {
             csrfInput.value = data.csrf_token;
         }
         activeJobId = data.job_id;
-        // Upload accepted: clear the selection for the next job
         uploadedFiles = [];
         const fileList = document.getElementById('file-list');
         if (fileList) fileList.innerHTML = '';
@@ -237,8 +236,9 @@ function pollProgress(jobId) {
     errorMessage.style.display = 'none';
     errorMessage.textContent = '';
 
-    // Start polling for progress
-    const pollInterval = setInterval(() => {
+    let pollTimer = null;
+    const pollOnce = () => {
+        if (finished) return;
         fetch(`/progress/${jobId}`)
             .then(response => {
                 if (!response.ok) throw new Error('Failed to get progress');
@@ -249,23 +249,22 @@ function pollProgress(jobId) {
                 if (data.status === 'cancelling') {
                     cancelButton.disabled = true;
                     progressStatus.textContent = cancelButton.dataset.cancelling;
+                    pollTimer = setTimeout(pollOnce, 500);
                     return;
                 }
                 if (data.status === 'cancelled') {
                     finished = true;
-                    clearInterval(pollInterval);
+                    clearTimeout(pollTimer);
                     activeJobId = null;
                     cancelButton.hidden = true;
                     progressBar.classList.remove('active');
                     progressStatus.textContent = 'Conversion cancelled.';
                     return;
                 }
-                // Handle error state
                 if (data.status === 'error') {
                     throw new Error(data.error || 'Conversion failed');
                 }
 
-                // Update progress using progress_percent if available, otherwise calculate from progress/total
                 let percent = 0;
                 if (data.progress_percent !== undefined) {
                     percent = Math.min(100, Math.max(0, data.progress_percent));
@@ -273,20 +272,17 @@ function pollProgress(jobId) {
                     percent = Math.min(100, Math.max(0, Math.round((data.progress / data.total) * 100)));
                 }
                 
-                // Smooth animation for progress bar
                 const currentWidth = parseFloat(progressBar.style.width) || 0;
                 if (Math.abs(percent - currentWidth) > 1) {
                     progressBar.style.transition = 'width 0.3s ease-in-out';
                     progressBar.style.width = `${percent}%`;
                 } else if (progressBar.style.transition) {
-                    // Remove transition for small updates to prevent stuttering
                     progressBar.style.transition = 'none';
                     progressBar.style.width = `${percent}%`;
                 } else {
                     progressBar.style.width = `${percent}%`;
                 }
                 
-                // Update status text with more detailed information
                 let statusText = `${percent}%`;
                 if (data.status === 'processing' && data.current_bar) {
                     statusText += ` (${data.current_bar})`;
@@ -298,53 +294,41 @@ function pollProgress(jobId) {
                     progressBar.classList.remove('active');
                 }
 
-                // Handle completion
                 if (data.status === 'done') {
                     finished = true;
-                    clearInterval(pollInterval);
+                    clearTimeout(pollTimer);
                     activeJobId = null;
                     cancelButton.hidden = true;
                     progressStatus.textContent = '';
                     window.location.href = `/download/${jobId}`;
                     
-                    // Reset UI and file inputs after a short delay
                     setTimeout(() => {
                         if (activeJobId || submittingJob) return;
                         progressContainer.style.display = 'none';
                         progressBar.style.width = '0%';
                         progressStatus.textContent = '';
-                        // Clear selected files array and visible file list
-                        uploadedFiles = [];
-                        const fileListEl = document.getElementById('file-list');
-                        if (fileListEl) fileListEl.innerHTML = '';
-                        // Reset file input element so same files can be reselected
-                        const fileInput = document.getElementById('files');
-                        if (fileInput) fileInput.value = '';
-                        // Clear any stored job id
                         const jobIdInput = document.getElementById('job-id');
                         if (jobIdInput) jobIdInput.value = '';
                     }, 2000);
+                    return;
                 }
+
+                pollTimer = setTimeout(pollOnce, 500);
             })
             .catch(error => {
                 if (finished) return;
                 finished = true;
-                clearInterval(pollInterval);
+                clearTimeout(pollTimer);
                 activeJobId = null;
                 cancelButton.hidden = true;
                 errorMessage.style.display = 'block';
                 errorMessage.textContent = error.message || 'An error occurred during conversion';
                 progressContainer.style.display = 'none';
-                // On error also reset file selection so user can try again
-                uploadedFiles = [];
-                const fileListEl = document.getElementById('file-list');
-                if (fileListEl) fileListEl.innerHTML = '';
-                const fileInput = document.getElementById('files');
-                if (fileInput) fileInput.value = '';
                 const jobIdInput = document.getElementById('job-id');
                 if (jobIdInput) jobIdInput.value = '';
             });
-    }, 500); // Poll every 500ms
+    };
+    pollTimer = setTimeout(pollOnce, 500);
 }
 
 function triggerUploadDialogue(event) {

@@ -28,23 +28,24 @@ class ProgLogger(ProgressBarLogger):
         self._file_progress = 0
         self._lock = progress_lock if progress_lock is not None else threading.RLock()
         if self.job_id and self.shared_progress_dict is not None:
-            total_files = 1
-            existing = self.shared_progress_dict.get(self.job_id)
-            if isinstance(existing, dict):
-                try:
-                    total_files = max(1, int(existing.get("total_files", 1)))
-                except (TypeError, ValueError):
-                    total_files = 1
-            self.shared_progress_dict[self.job_id] = {
-                "progress": 0,
-                "total": total_files * 100,
-                "total_files": total_files,
-                "completed_files": 0,
-                "status": "starting",
-                "error": None,
-                "eta_seconds": None,
-                "time_remaining": None,
-            }
+            with self._lock:
+                total_files = 1
+                existing = self.shared_progress_dict.get(self.job_id)
+                if isinstance(existing, dict):
+                    try:
+                        total_files = max(1, int(existing.get("total_files", 1)))
+                    except (TypeError, ValueError):
+                        total_files = 1
+                self.shared_progress_dict[self.job_id] = {
+                    "progress": 0,
+                    "total": total_files * 100,
+                    "total_files": total_files,
+                    "completed_files": 0,
+                    "status": "starting",
+                    "error": None,
+                    "eta_seconds": None,
+                    "time_remaining": None,
+                }
 
     def _format_time(self, seconds):
         # Converting seconds to more readable format (e.g., '2 min 30s')
@@ -231,9 +232,10 @@ class ProgLogger(ProgressBarLogger):
     def set_error(self, error_msg):
         if self.job_id and self.shared_progress_dict is not None:
             with self._lock:
-                self.shared_progress_dict[self.job_id].update(
-                    {"status": "error", "error": error_msg}
-                )
+                if self.job_id in self.shared_progress_dict:
+                    self.shared_progress_dict[self.job_id].update(
+                        {"status": "error", "error": error_msg}
+                    )
 
     def file_completed(self, file_path_set) -> None:
         if self.job_id is None or self.shared_progress_dict is None:

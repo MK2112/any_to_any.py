@@ -26,7 +26,7 @@ class DirectoryWatcher:
             return
 
         event_handler = self.event_handler
-        watch_root = str(self.watch_path) + os.sep
+        watch_root = str(self.watch_path).rstrip(os.sep) + os.sep
 
         class Handler(FileSystemEventHandler):
             def _safe_callback(self, callback, *args):
@@ -49,7 +49,7 @@ class DirectoryWatcher:
                 if event.is_directory:
                     return
                 dest = getattr(event, "dest_path", None)
-                if dest and os.path.abspath(dest).startswith(watch_root):
+                if dest and os.path.realpath(dest).startswith(watch_root):
                     self._safe_callback(event_handler, "created", dest)
 
             def on_deleted(self, event):
