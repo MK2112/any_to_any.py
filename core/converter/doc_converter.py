@@ -26,7 +26,6 @@ from core.converter.image_converter import gif_to_frames
 from core.utils.file_handler import safe_output_dir as _safe_out_dir
 from core.utils.file_handler import sort_frame_filenames, effective_fps
 
-
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 try:
@@ -157,7 +156,8 @@ class DocumentConverter:
                 )
 
                 image_md_out_dir = _safe_out_dir(
-                    os.path.join(output, f"{out_basename}_images")
+                    os.path.join(output, f"{out_basename}_images"),
+                    file_handler=self.file_handler,
                 )
                 os.makedirs(image_md_out_dir, exist_ok=True)
                 image_idx = 0
@@ -322,6 +322,7 @@ class DocumentConverter:
                 )
 
                 doc = None
+                succeeded = False
                 try:
                     doc = pypdf.open()
                     _frames = sort_frame_filenames(os.listdir(gif_frame_path))
@@ -332,6 +333,7 @@ class DocumentConverter:
                             page = doc.new_page(width=rect.width, height=rect.height)
                             page.insert_image(rect, pixmap=img)
                     doc.save(pdf_path)
+                    succeeded = True
                 except Exception as e:
                     self.file_handler.check_cancelled()
                     self.event_logger.error(
@@ -340,20 +342,21 @@ class DocumentConverter:
                         f'"{self.file_handler.join_back(image_path_set)}" -> '
                         f"{format} - {e}"
                     )
-                    continue
                 finally:
                     if doc is not None:
                         doc.close()
-                self._cleanup_gif_frame_dir(
-                    gif_frame_path,
-                    image_path_set[1],
-                    output,
-                    _gif_key in _gif_frame_dirs
-                    or image_path_set[1] in _gif_frame_dirs,
-                    _pre_existing.get(
-                        _gif_key, _pre_existing.get(image_path_set[1], False)
-                    ),
-                )
+                    self._cleanup_gif_frame_dir(
+                        gif_frame_path,
+                        image_path_set[1],
+                        output,
+                        _gif_key in _gif_frame_dirs
+                        or image_path_set[1] in _gif_frame_dirs,
+                        _pre_existing.get(
+                            _gif_key, _pre_existing.get(image_path_set[1], False)
+                        ),
+                    )
+                if not succeeded:
+                    continue
                 self.file_handler.post_process(image_path_set, pdf_path, delete)
         # Convert Movies to PDF, because we can
         for movie_path_set in file_paths[Category.MOVIE]:
@@ -380,7 +383,7 @@ class DocumentConverter:
             try:
                 doc = pypdf.open()
                 fps = effective_fps(clip.fps, default=24)
-                total_frames = max(1, int(clip.duration * fps))
+                total_frames = max(1, int((clip.duration or 0) * fps))
                 for frame_index, frame in enumerate(
                     tqdm(clip.iter_frames(fps=fps, dtype="uint8")), 1
                 ):
@@ -579,6 +582,12 @@ class DocumentConverter:
                             movie_path_set, out_path, delete, show_status=False
                         )
                     else:
+                        if os.path.isfile(out_path) and os.path.getsize(out_path) == 0:
+                            try:
+                                os.remove(out_path)
+                            except OSError:
+                                pass
+                            self.file_handler.release_claim(out_path)
                         self.event_logger.info(
                             f"[!] {lang.get_translation('embed_subtitles_fail', self.locale)} '{input_path}'"
                         )
@@ -717,7 +726,7 @@ class DocumentConverter:
             container = _new_container()
             try:
                 fps = effective_fps(clip.fps, default=24)
-                total_frames = max(1, int(clip.duration * fps))
+                total_frames = max(1, int((clip.duration or 0) * fps))
                 for idx, frame in tqdm(
                     enumerate(clip.iter_frames(fps=fps, dtype="uint8"))
                 ):
