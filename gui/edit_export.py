@@ -269,7 +269,11 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
             elif kind == "movie":
                 source = VideoFileClip(path)
                 opened.append(source)
-                end = min(source_end, source.duration)
+                end = (
+                    min(source_end, source.duration)
+                    if source.duration is not None
+                    else source_end
+                )
                 if end <= in_point + 0.01:
                     continue
                 segment = source.subclipped(in_point, end).with_start(start)
@@ -281,7 +285,11 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
             elif kind == "audio":
                 source = AudioFileClip(path)
                 opened.append(source)
-                end = min(source_end, source.duration)
+                end = (
+                    min(source_end, source.duration)
+                    if source.duration is not None
+                    else source_end
+                )
                 if end <= in_point + 0.01:
                     continue
                 audio = _compose_audio(
@@ -307,17 +315,27 @@ def render_timeline(job: dict, cancel_event, output_path: str, report) -> None:
                     size = None
             composite = CompositeVideoClip(movie_segments, size=size)
             composites.append(composite)
-            if audio_segments:
+            is_gif = (
+                job.get("output_ext") == "gif" or job.get("video_codec") == "gif"
+            )
+            if audio_segments and not is_gif:
                 composite = composite.with_audio(CompositeAudioClip(audio_segments))
                 composites.append(composite.audio)
             framerate = job.get("framerate") or composite.fps or 24
             report(90, "Writing video")
-            composite.write_videofile(
-                output_path,
-                fps=framerate,
-                codec=job.get("video_codec") or "libx264",
-                logger=_WriteProgressLogger(report, 90, 99, "Writing video"),
-            )
+            if is_gif:
+                composite.write_gif(
+                    output_path,
+                    fps=framerate,
+                    logger=_WriteProgressLogger(report, 90, 99, "Writing video"),
+                )
+            else:
+                composite.write_videofile(
+                    output_path,
+                    fps=framerate,
+                    codec=job.get("video_codec") or "libx264",
+                    logger=_WriteProgressLogger(report, 90, 99, "Writing video"),
+                )
         else:
             composite = CompositeAudioClip(audio_segments)
             composites.append(composite)

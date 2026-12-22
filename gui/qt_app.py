@@ -1383,10 +1383,30 @@ class MainWindow(QMainWindow):
                 files.add(os.path.join(root, name))
         return files
 
+    def _finalize_conversion_thread(self, job_id=None):
+        thread = (
+            self.conversion_threads.pop(job_id, None)
+            if job_id is not None
+            else (
+                self.conversion_threads.pop(self.current_thread.job_id, None)
+                if self.current_thread is not None
+                else None
+            )
+        )
+        if thread is None and self.current_thread is not None:
+            if job_id is None or getattr(self.current_thread, "job_id", None) == job_id:
+                thread = self.current_thread
+        if thread is not None and callable(getattr(thread, "isRunning", None)):
+            if thread.isRunning():
+                thread.wait(5000)
+        if self.current_thread is not None and (
+            job_id is None
+            or getattr(self.current_thread, "job_id", None) == job_id
+        ):
+            self.current_thread = None
+
     def conversion_completed(self, job_id, output_dir):
-        if job_id in self.conversion_threads:
-            del self.conversion_threads[job_id]
-        self.current_thread = None
+        self._finalize_conversion_thread(job_id)
 
         self.set_ui_enabled(True)
         self.progress_bar.setValue(100)
@@ -1421,10 +1441,7 @@ class MainWindow(QMainWindow):
                 self._open_file_location(output_dir)
 
     def conversion_error(self, error_message):
-        if self.current_thread is not None:
-            # Release the failed thread too
-            self.conversion_threads.pop(self.current_thread.job_id, None)
-        self.current_thread = None
+        self._finalize_conversion_thread()
         self.set_ui_enabled(True)
         self.progress_bar.setValue(0)
         self.status_label.setText(lang.get_translation("error", self.locale))
@@ -1438,20 +1455,15 @@ class MainWindow(QMainWindow):
         )
 
     def conversion_cancelled(self, job_id):
-        # Cancel is normal outcome: release thread, re-enable UI
-        self.conversion_threads.pop(job_id, None)
-        if self.current_thread is not None and self.current_thread.job_id == job_id:
-            self.current_thread = None
+        self._finalize_conversion_thread(job_id)
         self.set_ui_enabled(True)
         self.progress_bar.setValue(0)
         self.progress_bar.setRange(0, 100)
         self._schedule_progress_reset(2000)
 
     def _schedule_progress_reset(self, delay_ms):
-        # Epoch-guarded reset: stale timers from previous job must never
-        # clobber the bar of a conversion started in meantime
         epoch = self._progress_epoch
-        QTimer.singleShot(delay_ms, lambda: self._reset_progress(epoch))
+        QTimer.singleShot(delay_ms, self, lambda: self._reset_progress(epoch))
 
     def _set_progress_visible(self, visible):
         self.progress_label.setVisible(visible)

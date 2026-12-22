@@ -258,6 +258,15 @@ class ThumbnailWorker(QThread):
         self._stop = False
         self._process = None
         self._cache: dict[tuple[str, float], list] = {}
+        self.finished.connect(self._maybe_restart)
+
+    def _maybe_restart(self) -> None:
+        if self._stop:
+            return
+        with self._lock:
+            has_more = bool(self._queue)
+        if has_more and not self.isRunning():
+            self.start(QThread.Priority.LowestPriority)
 
     def request(self, clip: TimelineClip) -> None:
         if clip.media.kind != "movie" or not clip.media.duration:
@@ -356,6 +365,15 @@ class WaveformWorker(QThread):
         self._stop = False
         self._process = None
         self._cache: dict[tuple[str, float], tuple] = {}
+        self.finished.connect(self._maybe_restart)
+
+    def _maybe_restart(self) -> None:
+        if self._stop:
+            return
+        with self._lock:
+            has_more = bool(self._queue)
+        if has_more and not self.isRunning():
+            self.start(QThread.Priority.LowestPriority)
 
     def request(self, clip: TimelineClip) -> None:
         if not clip.media.duration or clip.media.kind in ("other", "image"):
@@ -697,6 +715,7 @@ class TimelineWidget(QWidget):
         self.track_names = [
             str(index + 1) for index in range(max(track_count, self._needed_tracks()))
         ]
+        self.track_states.clear()
         for index in range(len(self.track_names)):
             self.track_state(index)
         self.selected_ids.clear()
@@ -720,8 +739,15 @@ class TimelineWidget(QWidget):
         if not self.selected_ids:
             return 0
         before = len(self.clips)
-        self.clips = [c for c in self.clips if c.clip_id not in self.selected_ids]
-        self.selected_ids.clear()
+        kept = []
+        removed_ids = set()
+        for clip in self.clips:
+            if clip.clip_id in self.selected_ids and not self.track_state(clip.track).get("locked"):
+                removed_ids.add(clip.clip_id)
+            else:
+                kept.append(clip)
+        self.clips = kept
+        self.selected_ids.difference_update(removed_ids)
         self.selection_changed.emit()
         if len(self.clips) != before:
             self.clips_changed.emit()
@@ -749,6 +775,8 @@ class TimelineWidget(QWidget):
         additions: list[TimelineClip] = []
         for clip in list(self.clips):
             if clip.clip_id not in self.selected_ids:
+                continue
+            if self.track_state(clip.track).get("locked"):
                 continue
             if not (clip.start + MIN_CLIP_LEN < cut < clip.end - MIN_CLIP_LEN):
                 continue
@@ -1123,15 +1151,24 @@ class TimelineWidget(QWidget):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             if clip.clip_id in self.selected_ids:
                 self.selected_ids.discard(clip.clip_id)
-            else:
-                self.selected_ids.add(clip.clip_id)
+                self.selection_changed.emit()
+                self.update()
+                return
+            self.selected_ids.add(clip.clip_id)
         elif event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             self.selected_ids.add(clip.clip_id)
         elif clip.clip_id not in self.selected_ids:
             self.selected_ids = {clip.clip_id}
         self.selection_changed.emit()
 
-        targets = self.selected_clips() or [clip]
+        targets = [
+            target
+            for target in (self.selected_clips() or [clip])
+            if not self.track_state(target.track).get("locked")
+        ]
+        if not targets:
+            self.update()
+            return
         rect = self._clip_rect(clip)
         mode = "move"
         if abs(pos.x() - rect.left()) <= EDGE_GRAB:
@@ -1142,6 +1179,7 @@ class TimelineWidget(QWidget):
             "mode": mode,
             "press": pos,
             "anchor": clip.clip_id,
+            "changed": False,
             "clips": [
                 {
                     "clip": target,
@@ -1194,10 +1232,14 @@ class TimelineWidget(QWidget):
             move_delta = anchor_start - anchor["start"]
         for state in self._drag["clips"]:
             clip: TimelineClip = state["clip"]
+            if self.track_state(clip.track).get("locked"):
+                continue
             if self._drag["mode"] == "move":
                 new_start = max(0.0, state["start"] + move_delta)
                 new_track = state["track"] + round((pos.y() - press.y()) / TRACK_H)
                 new_track = max(0, new_track)
+                if new_track != clip.track and self.track_state(new_track).get("locked"):
+                    new_track = clip.track
                 if new_start != clip.start or new_track != clip.track:
                     clip.start = new_start
                     if new_track != clip.track:
@@ -1220,7 +1262,7 @@ class TimelineWidget(QWidget):
                     clip.in_point = new_in
                     clip.start = new_start
                     changed = True
-            else:  # trim_right
+            else:
                 source = clip.source_duration
                 if clip.media.kind == "image":
                     base = state["out"] if state["out"] is not None else source
@@ -1235,14 +1277,18 @@ class TimelineWidget(QWidget):
                     clip.out_point = new_out
                     changed = True
         if changed:
+            self._drag["changed"] = True
             self.clips_changed.emit()
             self.update()
 
     def mouseReleaseEvent(self, event):
-        if self._drag is not None or self._ruler_drag:
+        drag = self._drag
+        was_ruler = self._ruler_drag
+        if drag is not None or was_ruler:
             self._drag = None
             self._ruler_drag = False
-            self.clips_changed.emit()
+            if drag is not None and drag.get("changed"):
+                self.clips_changed.emit()
             self.update()
         super().mouseReleaseEvent(event)
 

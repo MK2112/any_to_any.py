@@ -1,10 +1,10 @@
-from __future__ import annotations
-
 import os
 import json
 import time
+import threading
 
 from pathlib import Path
+from __future__ import annotations
 from PySide6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
 from PySide6.QtCore import (
     QByteArray,
@@ -89,16 +89,29 @@ class MediaProbeWorker(QThread):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._queue: list[str] = []
+        self._lock = threading.Lock()
         self._stop = False
         self._holder: list | None = None
+        self.finished.connect(self._maybe_restart)
+
+    def _maybe_restart(self) -> None:
+        if self._stop:
+            return
+        with self._lock:
+            has_more = bool(self._queue)
+        if has_more and not self.isRunning():
+            self.start(QThread.Priority.LowestPriority)
 
     def enqueue(self, paths) -> None:
-        self._queue.extend(path for path in paths if path)
+        with self._lock:
+            self._queue.extend(path for path in paths if path)
         if not self.isRunning() and not self._stop:
             self.start(QThread.Priority.LowestPriority)
 
     def stop(self) -> None:
         self._stop = True
+        with self._lock:
+            self._queue.clear()
         holder = self._holder
         process = holder[0] if holder else None
         if process is not None and process.poll() is None:
@@ -110,13 +123,17 @@ class MediaProbeWorker(QThread):
             self.wait(5000)
 
     def run(self) -> None:
-        while not self._stop and self._queue:
-            path = self._queue.pop(0)
+        while not self._stop:
+            with self._lock:
+                path = self._queue.pop(0) if self._queue else None
+            if path is None:
+                break
             holder = [None]
             self._holder = holder
             duration = probe_duration(path, holder)
             self._holder = None
-            self.media_ready.emit(path, float(duration or 0.0))
+            if not self._stop:
+                self.media_ready.emit(path, float(duration or 0.0))
 
 
 class EditView(QWidget):
@@ -594,10 +611,14 @@ class EditView(QWidget):
             shortcut.activated.connect(slot)
 
     def _shortcut_allowed(self) -> bool:
+        if self.is_busy() or not self.timeline.isEnabled():
+            return False
         focus = QApplication.focusWidget()
         return not isinstance(focus, (QLineEdit, QComboBox))
 
     def _clipboard_allowed(self) -> bool:
+        if self.is_busy() or not self.timeline.isEnabled():
+            return False
         focus = QApplication.focusWidget()
         return not isinstance(focus, (QLineEdit, QComboBox, QAbstractSpinBox))
 
@@ -666,12 +687,22 @@ class EditView(QWidget):
                 pool[path] = media
                 self._probe.enqueue([path])
             start = paste_at + (float(entry.get("start") or 0.0) - min_start)
+            target_track = int(entry.get("track") or 0)
+            entry_in = float(entry.get("in") or 0.0)
+            entry_out = entry.get("out")
+            entry_dur = float(entry.get("duration") or media.duration or 0.0)
+            entry_len = max(
+                0.0,
+                (float(entry_out) if entry_out is not None else entry_dur) - entry_in,
+            )
+            if self.timeline.track_state(target_track).get("locked"):
+                target_track = self.timeline._first_free_track(start, entry_len)
             clip = self.timeline.add_media(
                 media,
                 start=start,
-                track=int(entry.get("track") or 0),
-                in_point=float(entry.get("in") or 0.0),
-                out_point=entry.get("out"),
+                track=target_track,
+                in_point=entry_in,
+                out_point=entry_out,
             )
             clip.volume = float(entry.get("volume", 1.0))
             clip.muted = bool(entry.get("muted"))
@@ -694,7 +725,7 @@ class EditView(QWidget):
     def _commit_pending_undo(self) -> None:
         if self._undo_pending_before is None:
             return
-        before = self._undo_pending_before
+        before = dict(self._undo_pending_before)
         self._undo_pending_before = None
         after = self.snapshot()
         for key in (
@@ -821,7 +852,7 @@ class EditView(QWidget):
 
     def _schedule_progress_hide(self, delay_ms: int) -> None:
         epoch = self._progress_epoch
-        QTimer.singleShot(delay_ms, lambda: self._hide_progress(epoch))
+        QTimer.singleShot(delay_ms, self, lambda: self._hide_progress(epoch))
 
     def _hide_progress(self, epoch: int) -> None:
         if epoch == self._progress_epoch:
@@ -1055,6 +1086,8 @@ class EditView(QWidget):
             return
         self.timeline.track_state(index)[key] = bool(checked)
         self.timeline.update()
+        self._update_clip_properties()
+        self._update_actions()
         self._note_state_change()
 
     def _set_track_volume(self, value: float) -> None:
@@ -1127,13 +1160,13 @@ class EditView(QWidget):
             self._start_playback()
 
     def _start_playback(self) -> None:
-        # Give the audio backends a moment to release voices stopped by an
-        # edit; restarting instantly can overlap the old and new audio.
         if self._last_edit_stop and time.monotonic() - self._last_edit_stop < 1.0:
+            self.play_btn.setChecked(False)
             self.show_message(self._tr("edit_resume_too_soon"))
             return
         total = self.timeline.total_duration()
         if not total:
+            self.play_btn.setChecked(False)
             return
         start = self.timeline.playhead
         if start >= total - 0.01:
@@ -1190,11 +1223,14 @@ class EditView(QWidget):
         voice = self._prepared.pop(clip.clip_id, None)
         seek = self._voice_seek.get(clip.clip_id)
         warmed = self._voice_warmed.pop(clip.clip_id, False)
-        if seek is None:
+        if voice is None:
             seek = [offset_ms]
             voice = self._make_voice(clip, seek)
             if voice is None:
                 return
+            warmed = False
+        elif seek is None:
+            seek = [offset_ms]
         else:
             seek[0] = offset_ms
         self._voice_seek[clip.clip_id] = seek
@@ -1250,7 +1286,17 @@ class EditView(QWidget):
         if total and now >= total:
             self.stop_play()
             return
-        for clip in list(self.timeline.clips):
+        clips = list(self.timeline.clips)
+        live_ids = {clip.clip_id for clip in clips}
+        for stale_id in list(self._voices):
+            if stale_id not in live_ids:
+                self._stop_voice(stale_id)
+                self._scheduled.discard(stale_id)
+        for stale_id in list(self._prepared):
+            if stale_id not in live_ids:
+                self._drop_prepared(stale_id)
+                self._scheduled.discard(stale_id)
+        for clip in clips:
             clip_id = clip.clip_id
             audible_from = clip.start - HANDOVER
             audible_to = clip.end + HANDOVER
@@ -1260,8 +1306,7 @@ class EditView(QWidget):
                     self._activate_voice(clip, now)
                 voice = self._voices.get(clip_id)
                 if voice is not None:
-                    # Short crossfade: new clip ramps in, outgoing clip ramps
-                    # out, so the two outputs overlap around the cut.
+                    # New clip ramps in, outgoing clip ramps out
                     if now < clip.start + HANDOVER:
                         factor = (now - audible_from) / (2 * HANDOVER)
                     elif now > clip.end - HANDOVER:
@@ -1275,8 +1320,7 @@ class EditView(QWidget):
             else:
                 if clip_id in self._voices:
                     self._stop_voice(clip_id)
-                # Never warm up for longer than half the clip, or a short
-                # chunk could finish before its own cut arrives.
+                # Never warm up for longer than half the clip
                 lead = min(PREVIEW_LEAD, max(0.05, clip.length * 0.5))
                 if clip.start - lead <= now < audible_from:
                     self._prepare_voice(clip)
@@ -1349,7 +1393,7 @@ class EditView(QWidget):
             f"{self._tr('edit_clip_properties')}  -  {clip.media.name}"
         )
         self.props_group.setStyleSheet("QGroupBox { border: 2px solid #4CAF50; }")
-        QTimer.singleShot(900, self._clear_props_highlight)
+        QTimer.singleShot(900, self, self._clear_props_highlight)
         if self.pos_spin.isEnabled():
             self.pos_spin.setFocus()
             self.pos_spin.selectAll()
@@ -1446,9 +1490,11 @@ class EditView(QWidget):
                 self.out_spin.setValue(round(clip.out, 2))
                 self.volume_spin.setValue(round(clip.volume * 100))
                 self.mute_check.setChecked(clip.muted)
+                locked = bool(self.timeline.track_state(clip.track).get("locked"))
+                editable = not self.is_busy() and not locked
                 for spin in spins:
-                    spin.setEnabled(not self.is_busy())
-                self.mute_check.setEnabled(not self.is_busy())
+                    spin.setEnabled(editable)
+                self.mute_check.setEnabled(editable)
                 self.length_label.setText(_fmt(clip.length))
         finally:
             for spin in spins:
@@ -1463,6 +1509,8 @@ class EditView(QWidget):
         if len(selected) != 1:
             return
         clip = selected[0]
+        if self.timeline.track_state(clip.track).get("locked"):
+            return
         source = clip.source_duration
         clip.start = max(0.0, self.pos_spin.value())
         clip.in_point = max(0.0, self.in_spin.value())
@@ -1500,7 +1548,6 @@ class EditView(QWidget):
 
     def _on_mode_changed(self) -> None:
         if not self._auto_switching and not self._restoring:
-            # Explicit user choice: keep it, even while overlaps exist.
             self._mode_locked_by_user = True
         split_mode = self.mode_combo.currentData() == "split"
         self.marker_panel.setVisible(split_mode)
@@ -1563,6 +1610,14 @@ class EditView(QWidget):
                 self.track_solo_btn,
                 self.track_lock_btn,
                 self.track_volume_spin,
+                self.mode_combo,
+                self.output_edit,
+                self.browse_btn,
+                self.format_combo,
+                self.resolution_combo,
+                self.framerate_spin,
+                self.burn_subs_check,
+                *self._export_option_widgets,
             ):
                 widget.setEnabled(enabled)
             self.timeline.setEnabled(enabled)
@@ -1690,6 +1745,8 @@ class EditView(QWidget):
         ):
             job["resolution"] = None
 
+        if self._playing:
+            self.stop_play(keep_playhead=True)
         self.export_thread = EditExportThread(job)
         self.export_thread.progress_updated.connect(self._on_export_progress)
         self.export_thread.edit_finished.connect(self._on_export_finished)
@@ -1839,6 +1896,8 @@ class EditView(QWidget):
     def restore(self, state: dict) -> None:
         if not state:
             return
+        if self._playing:
+            self.stop_play(keep_playhead=True)
         self.media_pool.clear()
         media_by_path = {}
         for entry in state.get("pool", []):
@@ -1902,6 +1961,8 @@ class EditView(QWidget):
             index = self.resolution_combo.findData(state["resolution"])
             if index >= 0:
                 self.resolution_combo.setCurrentIndex(index)
+        elif "resolution" in state:
+            self.resolution_combo.setCurrentIndex(0)
         if "framerate" in state:
             self.framerate_spin.setValue(int(state.get("framerate") or 0))
         if "quality" in state:
@@ -1928,9 +1989,13 @@ class EditView(QWidget):
         self._refresh_track_controls()
 
     def shutdown(self) -> None:
+        self._playing = False
         self._play_timer.stop()
         for clip_id in list(self._voices):
             self._stop_voice(clip_id)
+        for clip_id in list(self._prepared):
+            self._drop_prepared(clip_id)
+        self._scheduled.clear()
         if self.is_busy():
             self.export_thread.cancel()
             self.export_thread.wait(10000)
