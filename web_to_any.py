@@ -262,9 +262,12 @@ except (TypeError, ValueError):
     port = 5000
 
 
-@app.before_request
-def _apply_session_cookie_security():
-    app.config["SESSION_COOKIE_SECURE"] = request.is_secure
+class _RequestAwareSessionInterface(app.session_interface.__class__):
+    def get_cookie_secure(self, app):
+        return request.is_secure
+
+
+app.session_interface = _RequestAwareSessionInterface()
 
 
 def _rate_check(max_req: int = 30, window: int = 3600) -> callable:
@@ -835,6 +838,14 @@ def create_conversion_endpoint(merge: bool = False, concat: bool = False):
                 if done_future.cancelled():
                     completed_at = time.time()
                     _set_job_status(job_id, "cancelled", completed_at)
+                with progress_lock:
+                    progress = shared_progress_dict.get(job_id)
+                    snapshot = dict(progress) if progress is not None else None
+                if snapshot is not None:
+                    with _job_lock:
+                        record = _job_records.get(job_id)
+                        if record is not None:
+                            record["final_progress"] = snapshot
                 _job_slots.release()
 
             future.add_done_callback(job_finished)
@@ -912,19 +923,22 @@ def get_progress(job_id: str):
         if record is None:
             abort(404, "Job not found")
         job_status = record["status"]
+        record_error = record.get("error")
+        final_progress = dict(record.get("final_progress") or {})
     with progress_lock:
-        prog = shared_progress_dict.get(
-            job_id,
-            {
+        prog = shared_progress_dict.get(job_id)
+        if prog is None:
+            prog = final_progress or {
                 "progress": 0,
                 "total": 100,
                 "status": "waiting",
-                "error": None,
+                "error": record_error,
                 "progress_percent": 0,
-            },
-        )
+            }
 
         prog = dict(prog)
+        if prog.get("error") is None and record_error is not None:
+            prog["error"] = record_error
         prog["status"] = "waiting" if job_status == "queued" else job_status
         total_n_files = prog.get("total_files", 1)
         current_prog = prog.get("progress", 0)
