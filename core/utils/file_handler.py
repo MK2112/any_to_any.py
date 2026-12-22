@@ -78,14 +78,16 @@ class FFmpegProcessTracker:
                     def __init__(popen_self, args, *popen_args, **popen_kwargs):
                         super().__init__(args, *popen_args, **popen_kwargs)
                         if _is_ffmpeg_command(args):
+                            current = threading.current_thread()
                             with FFmpegProcessTracker._registry_lock:
-                                for tracker in FFmpegProcessTracker._active:
-                                    if (
-                                        not tracker.current_thread_only
-                                        or tracker._owner_thread
-                                        is threading.current_thread()
-                                    ):
-                                        tracker._register(popen_self)
+                                trackers = [
+                                    tracker
+                                    for tracker in FFmpegProcessTracker._active
+                                    if not tracker.current_thread_only
+                                    or tracker._owner_thread is current
+                                ]
+                            for tracker in trackers:
+                                tracker._register(popen_self)
 
                 FFmpegProcessTracker._wrapper = TrackingPopen
                 subprocess.Popen = TrackingPopen
@@ -109,6 +111,11 @@ class FFmpegProcessTracker:
 
     def _register(self, process):
         with self._lock:
+            self._processes = {
+                existing
+                for existing in self._processes
+                if existing.poll() is None
+            }
             self._processes.add(process)
         if self.cancel_event is not None and self.cancel_event.is_set():
             self._kill(process)
@@ -196,10 +203,12 @@ def resolve_out_dir_conflict(dir_path: str, timeout: float = 2.0) -> str:
     raise FileExistsError(f"Could not resolve a free directory for {base_dir}")
 
 
-def safe_output_dir(base_dir: str, timeout: float = 2.0) -> str:
-    # Return non-colliding dir path: base unchanged when free, else base_1/_2/... or base_<random>
+def safe_output_dir(base_dir: str, timeout: float = 2.0, file_handler=None) -> str:
     resolved = resolve_out_dir_conflict(base_dir, timeout=timeout)
     if isinstance(resolved, str) and resolved:
+        if isinstance(file_handler, FileHandler):
+            with file_handler._claims_lock:
+                file_handler._job_claims.add(os.path.abspath(resolved))
         return resolved
     raise FileExistsError(f"Could not resolve a free directory for {base_dir}")
 
@@ -278,6 +287,8 @@ def run_parallel(items, fn, max_workers, check_cancelled=None):
             try:
                 results.append(future.result())
             except ConversionCancelled:
+                for pending in futures:
+                    pending.cancel()
                 raise
             except Exception as e:
                 if check_cancelled is not None:

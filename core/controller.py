@@ -3,7 +3,6 @@ import re
 import time
 import logging
 import contextvars
-from core.utils import pdf_backend as pypdf
 import utils.language_support as lang
 
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import ClassVar
 from utils.category import Category
 from core.utils.exit import end_with_msg
 from utils.prog_logger import ProgLogger
+from core.utils import pdf_backend as pypdf
 from core.utils.metadata_handler import MetadataHandler
 from core.utils.directory_watcher import DirectoryWatcher
 from core.converter.audio_converter import AudioConverter
@@ -1115,10 +1115,8 @@ class Controller:
                             file_path,
                             supported_formats=dropzone_controller._supported_formats,
                         )
-                        if file_paths:
+                        if any(file_paths.values()):
                             try:
-                                # Resize-only dropzones must validate each
-                                # dropped movie's format (no -f to validate up front).
                                 if (
                                     dropzone_controller.resolution is not None
                                     and dropzone_controller.target_format is None
@@ -1136,6 +1134,7 @@ class Controller:
                                 )
                             finally:
                                 self.file_handler.release_job_claims()
+                                self.file_handler.reset_run_outputs()
                 except Exception as e:
                     self.event_logger.error(
                         f"{lang.get_translation('error', self.locale)}: {file_path} - {str(e)}"
@@ -1192,6 +1191,8 @@ class Controller:
             ):
                 converter.file_handler = self.file_handler
                 converter.prog_logger = self.prog_logger
+                converter.event_logger = self.event_logger
+                converter.locale = self.locale
 
             with DirectoryWatcher(watch_path, handle_file_event) as watcher:
                 watcher.watch()
@@ -1290,13 +1291,14 @@ class Controller:
         if file_paths[Category.AUDIO] and (
             format is None or format in self._supported_formats[Category.AUDIO]
         ):
-            concat_audio = concatenate_audioclips(
-                [
-                    AudioFileClip(self.file_handler.join_back(audio_path_set))
-                    for audio_path_set in file_paths[Category.AUDIO]
-                ]
-            )
+            audio_clips = []
+            concat_audio = None
             try:
+                for audio_path_set in file_paths[Category.AUDIO]:
+                    audio_clips.append(
+                        AudioFileClip(self.file_handler.join_back(audio_path_set))
+                    )
+                concat_audio = concatenate_audioclips(audio_clips)
                 audio_format = format if format is not None else "mp3"
                 audio_out_path = _concat_out_path(
                     f"concatenated_audio.{audio_format}"
@@ -1310,25 +1312,30 @@ class Controller:
                     logger=self.prog_logger,
                 )
             finally:
-                concat_audio.close()
+                if concat_audio is not None:
+                    concat_audio.close()
+                for clip in audio_clips:
+                    try:
+                        clip.close()
+                    except Exception:
+                        pass
             concat_audios = list(file_paths[Category.AUDIO])
 
-        # Concat movie files
         if file_paths[Category.MOVIE] and (
             format is None or format in self._supported_formats[Category.MOVIE]
         ):
-            concat_vid = concatenate_videoclips(
-                [
-                    VideoFileClip(
-                        self.file_handler.join_back(movie_path_set),
-                        audio=True,
-                        fps_source="tbr",
-                    )
-                    for movie_path_set in file_paths[Category.MOVIE]
-                ],
-                method="compose",
-            )
+            video_clips = []
+            concat_vid = None
             try:
+                for movie_path_set in file_paths[Category.MOVIE]:
+                    video_clips.append(
+                        VideoFileClip(
+                            self.file_handler.join_back(movie_path_set),
+                            audio=True,
+                            fps_source="tbr",
+                        )
+                    )
+                concat_vid = concatenate_videoclips(video_clips, method="compose")
                 video_format = format if format is not None else "mp4"
                 video_out_path = _concat_out_path(
                     f"concatenated_video.{video_format}"
@@ -1340,27 +1347,41 @@ class Controller:
                     logger=self.prog_logger,
                 )
             finally:
-                concat_vid.close()
+                if concat_vid is not None:
+                    concat_vid.close()
+                for clip in video_clips:
+                    try:
+                        clip.close()
+                    except Exception:
+                        pass
             concat_movies = list(file_paths[Category.MOVIE])
 
         if file_paths[Category.IMAGE] and (format is None or format == "gif"):
             gif_out_path = _concat_out_path("concatenated_image.gif")
             gif_fps = self.framerate if self.framerate is not None else 12
-            concatenated_image = concatenate_videoclips(
-                [
-                    ImageClip(
-                        self.file_handler.join_back(image_path_set)
-                    ).with_duration(1 / gif_fps)
-                    for image_path_set in file_paths[Category.IMAGE]
-                ],
-                method="compose",
-            )
+            image_clips = []
+            concatenated_image = None
             try:
+                for image_path_set in file_paths[Category.IMAGE]:
+                    image_clips.append(
+                        ImageClip(
+                            self.file_handler.join_back(image_path_set)
+                        ).with_duration(1 / gif_fps)
+                    )
+                concatenated_image = concatenate_videoclips(
+                    image_clips, method="compose"
+                )
                 concatenated_image.write_gif(
                     gif_out_path, fps=gif_fps, logger=self.prog_logger
                 )
             finally:
-                concatenated_image.close()
+                if concatenated_image is not None:
+                    concatenated_image.close()
+                for clip in image_clips:
+                    try:
+                        clip.close()
+                    except Exception:
+                        pass
             concat_images = list(file_paths[Category.IMAGE])
 
         if file_paths[Category.DOCUMENT] and (
@@ -1386,37 +1407,34 @@ class Controller:
             )
 
             if pdfs:
-                # Produce a single pdf file
                 pdf_out_path = _concat_out_path("concatenated.pdf")
-                # Set up manual progress tracking for PDF concatenation
                 total_pdfs = len(pdfs)
-                for i, _ in enumerate(pdfs):
-                    # Update progress manually since PDF operations don't have built-in progress
-                    self.prog_logger.update_shared(
-                        f"processing PDF {i + 1}/{total_pdfs}", i, total_pdfs
-                    )
-
                 doc = pypdf.open()
-                for doc_path_set in pdfs:
-                    pdf_path = self.file_handler.join_back(doc_path_set)
-                    pdf_document = pypdf.open(pdf_path)
-                    doc.insert_pdf(pdf_document)
-                    pdf_document.close()
-                doc.save(pdf_out_path)
-                doc.close()
+                try:
+                    for i, doc_path_set in enumerate(pdfs):
+                        self.prog_logger.update_shared(
+                            f"PDF {i + 1}/{total_pdfs}", i, total_pdfs
+                        )
+                        pdf_path = self.file_handler.join_back(doc_path_set)
+                        pdf_document = pypdf.open(pdf_path)
+                        try:
+                            doc.insert_pdf(pdf_document)
+                        finally:
+                            pdf_document.close()
+                    doc.save(pdf_out_path)
+                finally:
+                    doc.close()
                 concat_pdfs = list(pdfs)
 
             if srts:
-                # Manual progress tracking for SRT concatenation
                 srt_out_path = _concat_out_path("concatenated_subtitles.srt")
                 total_srts = len(srts)
-                for i, _ in enumerate(srts):
+                combined = []
+                offset = 0
+                for i, doc_path_set in enumerate(srts):
                     self.prog_logger.update_shared(
                         f"processing SRT {i + 1}/{total_srts}", i, total_srts
                     )
-                combined = []
-                offset = 0
-                for doc_path_set in srts:
                     srt_path = self.file_handler.join_back(doc_path_set)
                     with open(srt_path, "r", encoding="utf-8-sig") as srt_file:
                         srt_content = srt_file.read()
