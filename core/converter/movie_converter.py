@@ -285,30 +285,42 @@ class MovieConverter:
             src, out_path = res
             self.file_handler.post_process(src, out_path, delete)
 
-        # Pics to movie, exclude gifs, already individually converted
         if all_pics:
-            final_clip = concatenate_videoclips(
-                [clip for clip, _ in all_pics], method="compose"
-            )
-            out_path = self.file_handler._resolve_output_file_conflict(
-                os.path.abspath(os.path.join(output, f"merged.{format}"))
-            )
+            final_clip = None
+            try:
+                final_clip = concatenate_videoclips(
+                    [clip for clip, _ in all_pics], method="compose"
+                )
+                out_path = self.file_handler._resolve_output_file_conflict(
+                    os.path.abspath(os.path.join(output, f"merged.{format}"))
+                )
 
-            if resolution is not None:
-                final_clip = final_clip.resized(new_size=parse_resolution(resolution))
+                if resolution is not None:
+                    final_clip = final_clip.resized(
+                        new_size=parse_resolution(resolution)
+                    )
 
-            final_clip.write_videofile(
-                out_path,
-                fps=24 if framerate is None else framerate,
-                codec=codec,
-                ffmpeg_params=_merge_ffmpeg_params(
-                    _EXTRA_FFMPEG_PARAMS.get(format),
-                    _quality_ffmpeg_params(codec, quality),
-                ),
-                logger=self.prog_logger,
-            )
-            final_clip.close()
-            # Only report/remove sources that actually made it into the video
+                final_clip.write_videofile(
+                    out_path,
+                    fps=24 if framerate is None else framerate,
+                    codec=codec,
+                    ffmpeg_params=_merge_ffmpeg_params(
+                        _EXTRA_FFMPEG_PARAMS.get(format),
+                        _quality_ffmpeg_params(codec, quality),
+                    ),
+                    logger=self.prog_logger,
+                )
+            finally:
+                if final_clip is not None:
+                    try:
+                        final_clip.close()
+                    except Exception:
+                        pass
+                for clip, _ in all_pics:
+                    try:
+                        clip.close()
+                    except Exception:
+                        pass
             merged_sources = [source for _, source in all_pics]
             for i, src in enumerate(merged_sources):
                 self.file_handler.post_process(
@@ -418,13 +430,14 @@ class MovieConverter:
                     )
                     return None
                 for index, (start, end) in enumerate(segments):
+                    self.file_handler.check_cancelled()
                     segment_audio = (
                         audio if start is None else audio.subclipped(start, end)
                     )
                     out_path_local = self._segment_out_path(
                         movie_path_set[1],
                         format,
-                        output,
+                        directory,
                         index + 1 if split_at is not None else None,
                     )
                     pending_path = out_path_local
@@ -443,6 +456,13 @@ class MovieConverter:
                     out_paths.append((movie_path_set, out_path_local))
                     pending_path = None
                 return out_paths
+            except BaseException:
+                for _, written in out_paths:
+                    try:
+                        os.remove(written)
+                    except OSError:
+                        pass
+                raise
             finally:
                 if edit_clip is not None and edit_clip is not video:
                     try:
@@ -546,10 +566,12 @@ class MovieConverter:
                     os.path.abspath(os.path.join(output, f"{doc_path_set[1]}.{format}"))
                 )
 
+                pdf_output = output
                 image_files = []
-                # Never reuse output/<basename> as scratch (C2): it may hold
-                # pre-existing user data which rmtree would then delete.
-                scratch_dir = _safe_out_dir(os.path.join(output, doc_path_set[1]))
+                scratch_dir = _safe_out_dir(
+                    os.path.join(pdf_output, doc_path_set[1]),
+                    file_handler=self.file_handler,
+                )
                 scratch_owned = not os.path.exists(scratch_dir)
                 if not os.path.exists(scratch_dir):
                     try:
@@ -558,51 +580,53 @@ class MovieConverter:
                         self.event_logger.info(
                             f"[!] {lang.get_translation('error', self.locale)}: {e} - {lang.get_translation('set_out_dir', self.locale)} {input}"
                         )
-                        output = input
+                        pdf_output = input
                         scratch_dir = _safe_out_dir(
-                            os.path.join(output, doc_path_set[1])
+                            os.path.join(pdf_output, doc_path_set[1]),
+                            file_handler=self.file_handler,
                         )
                         scratch_owned = not os.path.exists(scratch_dir)
                         os.makedirs(scratch_dir, exist_ok=True)
                 completed = False
                 try:
                     doc = pypdf.open(pdf_path)
-                    total_pages = len(doc)
-                    for i, page_num in tqdm(enumerate(range(total_pages))):
-                        self.prog_logger.update_shared(
-                            f"{doc_path_set[1]} ({i + 1}/{total_pages})",
-                            i + 1,
-                            total_pages,
-                        )
-                        pix = doc.load_page(page_num).get_pixmap()
-                        img = Image.frombytes(
-                            "RGB", [pix.width, pix.height], pix.samples
-                        )
-                        img = img.convert("RGB")
-                        # Save each page as a separate JPEG file
-                        img.save(
-                            os.path.join(
-                                scratch_dir,
-                                f"{doc_path_set[1]}-{i:0{len(str(total_pages))}}.jpeg",
-                            ),
-                            format="JPEG",
-                        )
-                        image_files.append(
-                            f"{doc_path_set[1]}-{i:0{len(str(total_pages))}}.jpeg"
-                        )
-                    doc.close()
+                    try:
+                        total_pages = len(doc)
+                        for i, page_num in tqdm(enumerate(range(total_pages))):
+                            self.prog_logger.update_shared(
+                                f"{doc_path_set[1]} ({i + 1}/{total_pages})",
+                                i + 1,
+                                total_pages,
+                            )
+                            pix = doc.load_page(page_num).get_pixmap()
+                            img = Image.frombytes(
+                                "RGB", [pix.width, pix.height], pix.samples
+                            )
+                            img = img.convert("RGB")
+                            img.save(
+                                os.path.join(
+                                    scratch_dir,
+                                    f"{doc_path_set[1]}-{i:0{len(str(total_pages))}}.jpeg",
+                                ),
+                                format="JPEG",
+                            )
+                            image_files.append(
+                                f"{doc_path_set[1]}-{i:0{len(str(total_pages))}}.jpeg"
+                            )
+                    finally:
+                        doc.close()
 
-                    # Convert the JPEG files to a video
-                    self._frames_to_movie(
-                        scratch_dir,
-                        image_files,
-                        movie_path,
-                        codec,
-                        framerate,
-                        resolution,
-                        quality,
-                    )
-                    completed = True
+                    if image_files:
+                        self._frames_to_movie(
+                            scratch_dir,
+                            image_files,
+                            movie_path,
+                            codec,
+                            framerate,
+                            resolution,
+                            quality,
+                        )
+                        completed = True
                 except Exception as e:
                     self.file_handler.check_cancelled()
                     self.event_logger.error(
@@ -612,7 +636,7 @@ class MovieConverter:
                 finally:
                     try:
                         _abs_scratch = os.path.abspath(scratch_dir)
-                        _abs_out = os.path.abspath(output)
+                        _abs_out = os.path.abspath(pdf_output)
                         if (
                             scratch_owned
                             and _abs_scratch != _abs_out
@@ -658,6 +682,8 @@ class MovieConverter:
             video = None
             audio = None
             editor = None
+            out_paths = []
+            pending_path = None
             try:
                 try:
                     video = VideoFileClip(
@@ -682,6 +708,7 @@ class MovieConverter:
                         )
                         continue
                     for index, (start, end) in enumerate(segments):
+                        self.file_handler.check_cancelled()
                         segment = (
                             editor if start is None else editor.subclipped(start, end)
                         )
@@ -691,6 +718,7 @@ class MovieConverter:
                             directory,
                             index + 1 if split_at is not None else None,
                         )
+                        pending_path = out_path
                         try:
                             segment.write_videofile(
                                 out_path,
@@ -733,9 +761,8 @@ class MovieConverter:
                                 ),
                                 logger=self.prog_logger,
                             )
-                        self.file_handler.post_process(
-                            codec_path_set, out_path, delete
-                        )
+                        out_paths.append(out_path)
+                        pending_path = None
                 else:
                     if video is not None:
                         video.close()
@@ -751,6 +778,7 @@ class MovieConverter:
                         )
                         continue
                     for index, (start, end) in enumerate(segments):
+                        self.file_handler.check_cancelled()
                         segment_audio = (
                             audio if start is None else audio.subclipped(start, end)
                         )
@@ -760,17 +788,28 @@ class MovieConverter:
                             directory,
                             index + 1 if split_at is not None else None,
                         )
+                        pending_path = out_path
                         clip = self._write_audio_only(
                             out_path,
                             segment_audio,
                             codec[0],
                             framerate,
                             resolution,
+                            quality,
                         )
-                        clip.close()
-                        self.file_handler.post_process(
-                            codec_path_set, out_path, delete
-                        )
+                        try:
+                            clip.close()
+                        except Exception:
+                            pass
+                        out_paths.append(out_path)
+                        pending_path = None
+            except BaseException:
+                for written in out_paths:
+                    try:
+                        os.remove(written)
+                    except OSError:
+                        pass
+                raise
             finally:
                 if editor is not None and editor is not video:
                     try:
@@ -787,6 +826,16 @@ class MovieConverter:
                         audio.close()
                     except Exception:
                         pass
+                if (
+                    isinstance(pending_path, (str, bytes, os.PathLike))
+                    and os.path.isfile(pending_path)
+                ):
+                    try:
+                        os.remove(pending_path)
+                    except OSError:
+                        pass
+            for out_path in out_paths:
+                self.file_handler.post_process(codec_path_set, out_path, delete)
 
     def to_protocol(
         self,
@@ -815,7 +864,8 @@ class MovieConverter:
                 else output
             )
             current_out_dir = _safe_out_dir(
-                os.path.abspath(os.path.join(base_dir, f"{base_name}_{protocol[0]}"))
+                os.path.abspath(os.path.join(base_dir, f"{base_name}_{protocol[0]}")),
+                file_handler=self.file_handler,
             )
             os.makedirs(current_out_dir, exist_ok=True)
 
