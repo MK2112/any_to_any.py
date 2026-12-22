@@ -116,6 +116,7 @@ class AudioConverter:
         env_workers = worker_count_for(self.file_handler)
 
         def _convert_audio_file(audio_path_set: tuple):
+            self.file_handler.check_cancelled()
             if audio_path_set[2] == format and not time_edit:
                 return None
             audio = None
@@ -131,6 +132,7 @@ class AudioConverter:
                     )
                     return None
                 for index, (start, end) in enumerate(segments):
+                    self.file_handler.check_cancelled()
                     segment = (
                         audio if start is None else audio.subclipped(start, end)
                     )
@@ -148,16 +150,16 @@ class AudioConverter:
                     pending_path = None
                 return out_paths or None
             except Exception as e:
-                self.file_handler.check_cancelled()
-                self.event_logger.error(
-                    f"[!] {lang.get_translation('error', self.locale)} "
-                    f"{self.file_handler.join_back(audio_path_set)}: {str(e)}"
-                )
                 for _, out_path in out_paths:
                     try:
                         os.remove(out_path)
                     except OSError:
                         pass
+                self.file_handler.check_cancelled()
+                self.event_logger.error(
+                    f"[!] {lang.get_translation('error', self.locale)} "
+                    f"{self.file_handler.join_back(audio_path_set)}: {str(e)}"
+                )
                 return None
             finally:
                 try:
@@ -175,12 +177,18 @@ class AudioConverter:
 
         for results in filter(
             None,
-            run_parallel(file_paths[Category.AUDIO], _convert_audio_file, env_workers),
+            run_parallel(
+                file_paths[Category.AUDIO],
+                _convert_audio_file,
+                env_workers,
+                self.file_handler.check_cancelled,
+            ),
         ):
             for src, out_path in results:
                 self.file_handler.post_process(src, out_path, delete)
 
         def _extract_from_movie(movie_path_set: tuple):
+            self.file_handler.check_cancelled()
             video, audio = None, None
             out_paths = []
             pending_path = None
@@ -232,6 +240,7 @@ class AudioConverter:
                     )
                     return None
                 for index, (start, end) in enumerate(segments):
+                    self.file_handler.check_cancelled()
                     segment = (
                         audio if start is None else audio.subclipped(start, end)
                     )
@@ -249,16 +258,16 @@ class AudioConverter:
                     pending_path = None
                 return out_paths or None
             except Exception as e:
-                self.file_handler.check_cancelled()
-                self.event_logger.error(
-                    f"[!] {lang.get_translation('error', self.locale)} "
-                    f"{self.file_handler.join_back(movie_path_set)}: {str(e)}"
-                )
                 for _, out_path in out_paths:
                     try:
                         os.remove(out_path)
                     except OSError:
                         pass
+                self.file_handler.check_cancelled()
+                self.event_logger.error(
+                    f"[!] {lang.get_translation('error', self.locale)} "
+                    f"{self.file_handler.join_back(movie_path_set)}: {str(e)}"
+                )
                 return None
             finally:
                 try:
@@ -282,7 +291,12 @@ class AudioConverter:
 
         for results in filter(
             None,
-            run_parallel(file_paths[Category.MOVIE], _extract_from_movie, env_workers),
+            run_parallel(
+                file_paths[Category.MOVIE],
+                _extract_from_movie,
+                env_workers,
+                self.file_handler.check_cancelled,
+            ),
         ):
             for src, out_path in results:
                 self.file_handler.post_process(src, out_path, delete)
