@@ -134,7 +134,9 @@ def office_to_frames(
     # Extract imgs from office (docx, pptx), save as frames in specified format
     full_path = file_handler.join_back(doc_path_set)
     if out_dir is None:
-        out_dir = _safe_out_dir(os.path.join(output, doc_path_set[1]))
+        out_dir = _safe_out_dir(
+            os.path.join(output, doc_path_set[1]), file_handler=file_handler
+        )
     out_path = None
     os.makedirs(out_dir, exist_ok=True)
     try:
@@ -200,7 +202,7 @@ def gif_to_frames(
     def _extract_gif_frames(image_path_set: tuple):
         key = tuple(image_path_set)
         base_dir = os.path.abspath(os.path.join(output, key[1]))
-        out_dir = _safe_out_dir(base_dir)
+        out_dir = _safe_out_dir(base_dir, file_handler=file_handler)
         os.makedirs(out_dir, exist_ok=True)
         with created_lock:
             created[key] = out_dir
@@ -375,7 +377,7 @@ class ImageConverter:
                 if input == output
                 else os.path.join(output, doc_path_set[1])
             )
-            doc_out_dir = _safe_out_dir(_base_doc_dir)
+            doc_out_dir = _safe_out_dir(_base_doc_dir, file_handler=self.file_handler)
             try:
                 os.makedirs(doc_out_dir, exist_ok=True)
             except OSError as e:
@@ -383,7 +385,10 @@ class ImageConverter:
                     f"[!] {lang.get_translation('error', self.locale)}: {e} - {lang.get_translation('set_out_dir', self.locale)} {input}"
                 )
                 output = input
-                doc_out_dir = _safe_out_dir(os.path.join(output, doc_path_set[1]))
+                doc_out_dir = _safe_out_dir(
+                    os.path.join(output, doc_path_set[1]),
+                    file_handler=self.file_handler,
+                )
                 os.makedirs(doc_out_dir, exist_ok=True)
             if doc_path_set[2] in ["docx", "pptx"]:
                 office_to_frames(
@@ -424,7 +429,8 @@ class ImageConverter:
                 movie_out_dir = _safe_out_dir(
                     os.path.join(movie_path_set[0], movie_path_set[1])
                     if input == output
-                    else os.path.join(output, movie_path_set[1])
+                    else os.path.join(output, movie_path_set[1]),
+                    file_handler=self.file_handler,
                 )
                 try:
                     os.makedirs(movie_out_dir, exist_ok=True)
@@ -437,7 +443,7 @@ class ImageConverter:
                 img_path = os.path.abspath(
                     os.path.join(
                         movie_out_dir,
-                        f"{movie_path_set[1]}-%0{len(str(int(video.duration * movie_fps)))}d.{format}",
+                        f"{movie_path_set[1]}-%0{len(str(max(1, int((video.duration or 0) * movie_fps))))}d.{format}",
                     )
                 )
                 frame_names = video.write_images_sequence(
@@ -503,7 +509,8 @@ class ImageConverter:
                 clip = VideoFileClip(self.file_handler.join_back(image_path_set))
                 try:
                     gif_frame_out_dir = _safe_out_dir(
-                        os.path.abspath(os.path.join(output, image_path_set[1]))
+                        os.path.abspath(os.path.join(output, image_path_set[1])),
+                        file_handler=self.file_handler,
                     )
                     frame_path = _save_clip_frames(
                         clip, gif_frame_out_dir, image_path_set[1], format
@@ -572,7 +579,9 @@ class ImageConverter:
         self, doc_path_set: tuple, input: str, output: str, format: str, delete: bool
     ) -> None:
         # Save each page of a PDF as a frame file
-        frame_out_dir = _safe_out_dir(os.path.join(output, doc_path_set[1]))
+        frame_out_dir = _safe_out_dir(
+            os.path.join(output, doc_path_set[1]), file_handler=self.file_handler
+        )
         try:
             os.makedirs(frame_out_dir, exist_ok=True)
         except OSError as e:
@@ -580,7 +589,10 @@ class ImageConverter:
                 f"[!] {lang.get_translation('error', self.locale)}: {e} - {lang.get_translation('set_out_dir', self.locale)} {input}"
             )
             output = input
-            frame_out_dir = _safe_out_dir(os.path.join(output, doc_path_set[1]))
+            frame_out_dir = _safe_out_dir(
+                os.path.join(output, doc_path_set[1]), file_handler=self.file_handler
+            )
+            os.makedirs(frame_out_dir, exist_ok=True)
         last_frame = self._write_pdf_pages(doc_path_set, frame_out_dir, format)
         if last_frame is not None:
             self.file_handler.post_process(doc_path_set, last_frame, delete)
@@ -623,7 +635,8 @@ class ImageConverter:
                 _safe_out_dir(
                     os.path.join(movie_path_set[0], movie_path_set[1])
                     if input == output
-                    else os.path.join(output, movie_path_set[1])
+                    else os.path.join(output, movie_path_set[1]),
+                    file_handler=self.file_handler,
                 ),
                 movie_path_set[1],
                 format,
@@ -661,7 +674,10 @@ class ImageConverter:
         # Movies are converted to webps, frame by frame
         def _write_frames(video, movie_path_set):
             nonlocal output
-            webp_frame_out_dir = _safe_out_dir(os.path.join(output, movie_path_set[1]))
+            webp_frame_out_dir = _safe_out_dir(
+                os.path.join(output, movie_path_set[1]),
+                file_handler=self.file_handler,
+            )
             try:
                 os.makedirs(webp_frame_out_dir, exist_ok=True)
             except OSError as e:
@@ -670,13 +686,15 @@ class ImageConverter:
                 )
                 output = input
                 webp_frame_out_dir = _safe_out_dir(
-                    os.path.join(output, movie_path_set[1])
+                    os.path.join(output, movie_path_set[1]),
+                    file_handler=self.file_handler,
                 )
+                os.makedirs(webp_frame_out_dir, exist_ok=True)
             movie_fps = effective_fps(video.fps, framerate, default=24)
             img_path = os.path.abspath(
                 os.path.join(
                     webp_frame_out_dir,
-                    f"{movie_path_set[1]}-%0{len(str(int(video.duration * movie_fps)))}d.{format}",
+                    f"{movie_path_set[1]}-%0{len(str(max(1, int((video.duration or 0) * movie_fps))))}d.{format}",
                 )
             )
             frame_names = video.write_images_sequence(
@@ -732,7 +750,8 @@ class ImageConverter:
             frame_out_dir = _safe_out_dir(
                 os.path.join(movie_path_set[0], movie_path_set[1])
                 if input == output
-                else os.path.join(output, movie_path_set[1])
+                else os.path.join(output, movie_path_set[1]),
+                file_handler=self.file_handler,
             )
             return _save_clip_frames(
                 video, frame_out_dir, movie_path_set[1], format
@@ -773,7 +792,7 @@ class ImageConverter:
                 total=total_images,
                 unit="img",
                 leave=False,
-                disable=False,
+                disable=True if sys.stderr is None else None,
             )
 
             try:
@@ -800,8 +819,7 @@ class ImageConverter:
 
                     except Exception as e:
                         error_msg = f"Error processing image {os.path.basename(image_path_set[1])}: {str(e)}"
-                        if hasattr(self, "prog_logger"):
-                            self.prog_logger.log(error_msg)
+                        self.event_logger.error(error_msg)
                         progress_bar.write(error_msg)
                         progress_bar.update(1)
                         continue
@@ -832,10 +850,9 @@ class ImageConverter:
                             show_status=(idx == 0),
                         )
                 except Exception as e:
-                    if hasattr(self, "prog_logger"):
-                        self.prog_logger.log(
-                            f"Error saving GIF {output_path}: {str(e)}"
-                        )
+                    self.event_logger.error(
+                        f"Error saving GIF {output_path}: {str(e)}"
+                    )
                     raise
         # Movies are frame by frame converted to gifs, retaining 1/3 of the frames
         for movie_path_set in file_paths[Category.MOVIE]:
@@ -874,10 +891,10 @@ class ImageConverter:
 
                 self.file_handler.post_process(movie_path_set, gif_path, delete)
             except Exception as e:
-                if hasattr(self, "prog_logger"):
-                    self.prog_logger.log(
-                        f"Error converting video {movie_path_set} to GIF: {str(e)}"
-                    )
+                self.file_handler.check_cancelled()
+                self.event_logger.error(
+                    f"Error converting video {movie_path_set} to GIF: {str(e)}"
+                )
                 continue
             finally:
                 video.close()
@@ -933,7 +950,7 @@ class ImageConverter:
                             rel_index,
                             len(rels),
                         )
-                        if "image" in rel.reltype:
+                        if "image" in rel.reltype and not rel.is_external:
                             img = Image.open(BytesIO(rel.target_part.blob))
                             images.append(img.convert("RGB"))
                 else:
