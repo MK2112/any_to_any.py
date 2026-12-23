@@ -1,10 +1,11 @@
+from __future__ import annotations
+
 import os
 import json
 import time
 import threading
 
 from pathlib import Path
-from __future__ import annotations
 from PySide6.QtGui import QKeySequence, QShortcut, QUndoCommand, QUndoStack
 from PySide6.QtCore import (
     QByteArray,
