@@ -1,4 +1,3 @@
-// Language detection and forwarding
 let resolutionData = null;
 
 document.addEventListener('DOMContentLoaded', function() {
@@ -109,10 +108,10 @@ function updateResolutionOptions() {
     }
 }
 
-// Accumulate all selected/dropped files in this array
 let uploadedFiles = [];
 let activeJobId = null;
 let submittingJob = false;
+let progressEpoch = 0;
 
 function submitForm(endpoint) {
     if (activeJobId || submittingJob) return;
@@ -138,12 +137,11 @@ function submitForm(endpoint) {
         }
     }
 
-    // Reset UI
+    progressEpoch += 1;
     progressContainer.style.display = 'none';
     errorMessage.style.display = 'none';
     errorMessage.textContent = '';
 
-    // Prepare form data
     const formData = new FormData();
     if (csrfInput) formData.append('csrf_token', csrfInput.value);
     uploadedFiles.forEach(file => formData.append('files', file));
@@ -229,13 +227,13 @@ function pollProgress(jobId) {
         });
     };
 
-    // Show progress UI
     progressContainer.style.display = 'block';
     progressBar.style.width = '0%';
     progressStatus.textContent = '';
     errorMessage.style.display = 'none';
     errorMessage.textContent = '';
 
+    const epoch = progressEpoch;
     let pollTimer = null;
     const pollOnce = () => {
         if (finished) return;
@@ -303,7 +301,7 @@ function pollProgress(jobId) {
                     window.location.href = `/download/${jobId}`;
                     
                     setTimeout(() => {
-                        if (activeJobId || submittingJob) return;
+                        if (epoch !== progressEpoch || activeJobId || submittingJob) return;
                         progressContainer.style.display = 'none';
                         progressBar.style.width = '0%';
                         progressStatus.textContent = '';
@@ -352,11 +350,9 @@ function drop(event) {
 }
 
 function handleFiles(files, fromInput) {
-    // If files come from the <input>, replace entire array; on drop, append
     if (fromInput) {
         uploadedFiles = Array.from(files);
     } else {
-        // Append new files, avoid exact duplicates by name+size
         Array.from(files).forEach(f => {
             if (!uploadedFiles.some(existing => existing.name === f.name && existing.size === f.size)) {
                 uploadedFiles.push(f);
@@ -364,17 +360,14 @@ function handleFiles(files, fromInput) {
         });
     }
 
-    // Update visible file list
     const fileList = document.getElementById('file-list');
     fileList.innerHTML = '';
-    // Show the names of the files selected in the drop area
     uploadedFiles.forEach(f => {
         const li = document.createElement('li');
         li.textContent = f.name;
         fileList.appendChild(li);
     });
 
-    // Resize-only options depend on which movie formats were uploaded
     updateResolutionOptions();
 }
 

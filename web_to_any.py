@@ -942,14 +942,7 @@ def get_progress(job_id: str):
         prog["status"] = "waiting" if job_status == "queued" else job_status
         total_n_files = prog.get("total_files", 1)
         current_prog = prog.get("progress", 0)
-        last_prog = _last_progress_cache.get(job_id, 0)
-
-        if current_prog < last_prog and last_prog > 0:
-            completed_files = prog.get("completed_files", 0) + 1
-            prog["completed_files"] = completed_files
-        else:
-            completed_files = prog.get("completed_files", 0)
-
+        completed_files = prog.get("completed_files", 0)
         _last_progress_cache[job_id] = current_prog
 
         if total_n_files > 1 and completed_files > 0:
@@ -1002,33 +995,34 @@ def download_zip(job_id: str):
     if record is None or record.get("status") not in {"done", "error"}:
         abort(409, "Conversion is not complete")
 
-    base_path = record["converted_dir"]
-    if not os.path.exists(base_path):
-        abort(404, "Output not found")
+    fs_lock = record.get("cleanup_lock")
+    with fs_lock if fs_lock is not None else contextlib.nullcontext():
+        base_path = record["converted_dir"]
+        if not os.path.exists(base_path):
+            abort(404, "Output not found")
 
-    if os.path.isdir(base_path):
-        has_content = False
-        for _, dirs, files in os.walk(base_path):
-            if files or dirs:
-                has_content = True
-                break
+        if os.path.isdir(base_path):
+            has_content = False
+            for _, dirs, files in os.walk(base_path):
+                if files or dirs:
+                    has_content = True
+                    break
 
-        if not has_content:
-            abort(404, "No converted files found in output directory")
+            if not has_content:
+                abort(404, "No converted files found in output directory")
 
-    try:
-        response = push_zip(
-            base_path,
-            include_metadata=(
-                record.get("metadata_mode") == "preserve"
-                or os.path.isdir(os.path.join(base_path, ".metadata"))
-            ),
-        )
-    except Exception as e:
-        app.logger.error(f"Error processing output: {str(e)}")
-        abort(500, f"Error processing file: {str(e)}")
+        try:
+            response = push_zip(
+                base_path,
+                include_metadata=(
+                    record.get("metadata_mode") == "preserve"
+                    or os.path.isdir(os.path.join(base_path, ".metadata"))
+                ),
+            )
+        except Exception as e:
+            app.logger.error(f"Error processing output: {str(e)}")
+            abort(500, f"Error processing file: {str(e)}")
 
-    # The job remains available for re-download until its retention period expires
     return response
 
 
@@ -1309,26 +1303,28 @@ def api_download_job(job_id):
         return jsonify({"error": "Job not found"}), 404
     if record.get("status") not in {"done", "error"}:
         return jsonify({"error": "Conversion is not complete"}), 409
-    base_path = record["converted_dir"]
-    if not os.path.exists(base_path):
-        return jsonify({"error": "Output not found"}), 404
-    if os.path.isdir(base_path):
-        has_content = False
-        for _, dirs, files in os.walk(base_path):
-            if files or dirs:
-                has_content = True
-                break
-        if not has_content:
-            return jsonify(
-                {"error": "No converted files found in output directory"}
-            ), 404
-    try:
-        return push_zip(
-            base_path, include_metadata=record.get("metadata_mode") == "preserve"
-        )
-    except Exception as exc:
-        app.logger.exception("API download failed")
-        return jsonify({"error": str(exc)}), 500
+    fs_lock = record.get("cleanup_lock")
+    with fs_lock if fs_lock is not None else contextlib.nullcontext():
+        base_path = record["converted_dir"]
+        if not os.path.exists(base_path):
+            return jsonify({"error": "Output not found"}), 404
+        if os.path.isdir(base_path):
+            has_content = False
+            for _, dirs, files in os.walk(base_path):
+                if files or dirs:
+                    has_content = True
+                    break
+            if not has_content:
+                return jsonify(
+                    {"error": "No converted files found in output directory"}
+                ), 404
+        try:
+            return push_zip(
+                base_path, include_metadata=record.get("metadata_mode") == "preserve"
+            )
+        except Exception as exc:
+            app.logger.exception("API download failed")
+            return jsonify({"error": str(exc)}), 500
 
 
 _API_SPEC = {
