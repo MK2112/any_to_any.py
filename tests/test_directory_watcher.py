@@ -1,3 +1,4 @@
+import sys
 import time
 import pytest
 import tempfile
@@ -5,20 +6,15 @@ import threading
 from pathlib import Path
 from unittest.mock import MagicMock
 
-# Add parent directory to path to allow importing from core
-import sys
-
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.utils.directory_watcher import DirectoryWatcher
 
 
 class TestDirectoryWatcher:
-    # Test suite for DirectoryWatcher class
 
     @pytest.fixture
     def temp_dir(self):
-        # Create and clean up a temporary directory for testing
         with tempfile.TemporaryDirectory() as temp_dir:
             yield Path(temp_dir)
 
@@ -73,33 +69,23 @@ class TestDirectoryWatcher:
             assert str(file_path) == str(test_file)
 
     def test_file_modification_event(self, temp_dir):
-        # Test that file modification triggers the callback
-        # First create a file
         test_file = temp_dir / "test.txt"
         test_file.touch()
 
-        # Wait for any initial events to pass
         time.sleep(0.5)
 
         callback = MagicMock()
 
         with DirectoryWatcher(str(temp_dir), callback) as _:
-            # Modify the file
             with open(test_file, "w", encoding="utf-8") as f:
                 f.write("test content")
-
-            # Give the watcher time to detect the change
             time.sleep(0.5)
-
-            # Check callback was called with modification event
             callback.assert_called()
             event_type, file_path = callback.call_args[0]
             assert event_type == "modified"
             assert str(file_path) == str(test_file)
 
     def test_non_recursive_watch(self, temp_dir):
-        # Test that non-recursive watch only watches the top level
-        # Create a subdirectory
         subdir = temp_dir / "subdir"
         subdir.mkdir()
 
@@ -107,29 +93,23 @@ class TestDirectoryWatcher:
 
         # Watch non-recursively
         with DirectoryWatcher(str(temp_dir), callback, recursive=False) as _:
-            # Create a file in the subdirectory (should not trigger)
             test_file = subdir / "test.txt"
             test_file.touch()
-
-            # Create a file in the watched directory (should trigger)
             top_file = temp_dir / "top.txt"
             top_file.touch()
-
-            # Give the watcher time to detect changes
             time.sleep(0.5)
-
-            # Only the top-level file should trigger the callback
             assert callback.call_count == 1
-            event_type, file_path = callback.call_args[0]
+            _, file_path = callback.call_args[0]
             assert str(file_path) == str(top_file)
 
     def test_watch_method(self, temp_dir):
         # Test the blocking watch method
         callback = MagicMock()
 
-        # Start the watcher in a separate thread
+        watcher = DirectoryWatcher(str(temp_dir), callback)
+
         def watch():
-            with DirectoryWatcher(str(temp_dir), callback) as watcher:
+            with watcher:
                 watcher.watch(interval=0.1)
 
         thread = threading.Thread(target=watch)
@@ -137,25 +117,14 @@ class TestDirectoryWatcher:
         thread.start()
 
         try:
-            # Give the watcher time to start
             time.sleep(0.5)
-
-            # Create a test file
             test_file = temp_dir / "test.txt"
             test_file.touch()
-
-            # Give the watcher time to detect the change
             time.sleep(0.5)
-
-            # Check callback was called
             callback.assert_called_once()
-
         finally:
-            # Stop watcher by interrupting thread
-            thread.join(timeout=1)
-            if thread.is_alive():
-                # If thread is still alive, join timed out
-                thread.join(timeout=0.1)  # Give a bit more time
+            watcher.stop_watching()
+            thread.join(timeout=2)
 
     def test_watch_restarts_dead_observer_without_busy_loop(
         self, temp_dir, monkeypatch
@@ -199,8 +168,7 @@ class TestDirectoryWatcher:
 
         watcher = DirectoryWatcher(str(temp_dir), MagicMock())
         watcher.watch(interval=0.01)
-
-        # A dead observer must be replaced, loop must sleep
+        
         assert len(observers) == 2
         assert len(sleeps) == 3
 
