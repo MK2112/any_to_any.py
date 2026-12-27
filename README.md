@@ -321,7 +321,7 @@ if set, otherwise `SECRET_KEY`.
 | `GET /api/jobs/<id>` | Status/progress (same API key). |
 | `POST /api/jobs/<id>/cancel` | Cancel a running job (same API key). |
 | `GET /api/jobs/<id>/download?token=...` | Download the result ZIP using the signed, 15-minute link — no key required. |
-| `GET /api/openapi.json` · `/api/docs` | OpenAPI specification and short usage page. |
+| `GET /api/openapi.json`, `/api/docs` | OpenAPI specification and short usage page. |
 
 ### Webhooks (completion callbacks)
 
