@@ -75,8 +75,9 @@ class ProgLogger(ProgressBarLogger):
         if attr != "index":
             return
 
-        # Reset per new bar to ensure progress shows across multiple conversions
-        if self.current_bar != bar:
+        if self.current_bar != bar or (
+            old_value is None and self.start_time is not None
+        ):
             if self.tqdm_bar is not None:
                 self.tqdm_bar.close()
             self.tqdm_bar = None

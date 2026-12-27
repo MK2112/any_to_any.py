@@ -495,6 +495,14 @@ class EditExportThread(QThread):
                 try:
                     with FFmpegProcessTracker(self._cancel_event):
                         for index, step in enumerate(steps):
+                            step_record = self.shared_progress.get(self.job_id)
+                            if isinstance(step_record, dict):
+                                step_record.update(
+                                    progress=0,
+                                    total=100,
+                                    status="running",
+                                    message=step.label,
+                                )
                             self.progress_updated.emit(
                                 {
                                     "progress": int(100 * index / total_steps),
@@ -529,6 +537,9 @@ class EditExportThread(QThread):
                                         f"No output produced while trimming segment {step.collect_to + 1}"
                                     )
                                 collected_files[step.collect_to] = produced
+                            step_record = self.shared_progress.get(self.job_id)
+                            if isinstance(step_record, dict):
+                                step_record.update(progress=0, total=100)
                             done_steps = index + 1
                 except SystemExit as exc:
                     error_holder["error"] = str(exc) or "Rendering stopped early"
