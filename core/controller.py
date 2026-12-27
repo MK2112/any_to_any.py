@@ -514,10 +514,10 @@ class Controller:
             else None
         )
 
-        # Set metadata handling options
         self.preserve_meta = preserve_meta
         self.strip_meta = strip_meta
         self.burn_subs = burn_subs
+        self.metadata_handler.metadata_dir = None
         if trim is not None and split_at is not None:
             end_with_msg(
                 self.event_logger,
@@ -581,6 +581,12 @@ class Controller:
                 lang.LANGUAGE_CODES
             ):
                 self.locale = lang.LANGUAGE_CODES[language]
+                self.file_handler.locale = self.locale
+                self.metadata_handler.locale = self.locale
+                self.audio_converter.locale = self.locale
+                self.movie_converter.locale = self.locale
+                self.image_converter.locale = self.locale
+                self.doc_converter.locale = self.locale
             else:
                 self.event_logger.warning(
                     f"[!] {lang.get_translation('lang_not_supported', self.locale)}"
@@ -593,7 +599,6 @@ class Controller:
             self.output = output
 
         # Handle single file output path (could be a file path like /path/to/output.jpg)
-        # Check if output looks like a file path and convert to directory
         if self.output is not None:
             if os.path.isdir(self.output):
                 pass
