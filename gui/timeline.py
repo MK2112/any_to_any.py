@@ -711,6 +711,8 @@ class TimelineWidget(QWidget):
                 self._thumb_worker.request(clip)
 
     def set_clips(self, clips: list[TimelineClip], track_count: int = 1) -> None:
+        self._drag = None
+        self._ruler_drag = False
         self.clips = list(clips)
         self.track_names = [
             str(index + 1) for index in range(max(track_count, self._needed_tracks()))
@@ -755,6 +757,8 @@ class TimelineWidget(QWidget):
         return before - len(self.clips)
 
     def clear(self) -> None:
+        self._drag = None
+        self._ruler_drag = False
         self.clips.clear()
         self.selected_ids.clear()
         self.playhead = 0.0
@@ -1131,6 +1135,9 @@ class TimelineWidget(QWidget):
         painter.setClipping(False)
 
     def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mousePressEvent(event)
+            return
         pos = event.position()
         if pos.y() < RULER_H:
             self._ruler_drag = True
@@ -1293,6 +1300,9 @@ class TimelineWidget(QWidget):
         super().mouseReleaseEvent(event)
 
     def mouseDoubleClickEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseDoubleClickEvent(event)
+            return
         pos = event.position()
         self._drag = None
         self._ruler_drag = False

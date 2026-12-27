@@ -76,11 +76,15 @@ class _TimelineStateCommand(QUndoCommand):
         self.view = view
         self.before = before
         self.after = after
+        self._skip_first_redo = True
 
     def undo(self) -> None:
         self.view.restore(self.before)
 
     def redo(self) -> None:
+        if self._skip_first_redo:
+            self._skip_first_redo = False
+            return
         self.view.restore(self.after)
 
 
@@ -162,6 +166,7 @@ class EditView(QWidget):
         self._auto_switching = False
         self._mode_locked_by_user = False
         self._restoring = False
+        self._external_busy = False
         self._undo_stack = QUndoStack(self)
         self._undo_stack.setUndoLimit(50)
         self._undo_timer = QTimer(self)
@@ -612,13 +617,13 @@ class EditView(QWidget):
             shortcut.activated.connect(slot)
 
     def _shortcut_allowed(self) -> bool:
-        if self.is_busy() or not self.timeline.isEnabled():
+        if self._is_locked():
             return False
         focus = QApplication.focusWidget()
         return not isinstance(focus, (QLineEdit, QComboBox))
 
     def _clipboard_allowed(self) -> bool:
-        if self.is_busy() or not self.timeline.isEnabled():
+        if self._is_locked():
             return False
         focus = QApplication.focusWidget()
         return not isinstance(focus, (QLineEdit, QComboBox, QAbstractSpinBox))
@@ -717,14 +722,17 @@ class EditView(QWidget):
         self.show_message(self._tr("edit_pasted").replace("[count]", str(len(pasted))))
 
     def _note_state_change(self) -> None:
-        if self._restoring or self.is_busy():
+        if self._restoring or self._is_locked():
             return
         if self._undo_pending_before is None:
             self._undo_pending_before = self._last_state
-        self._undo_timer.start()  # coalesce drags / spin typing into one entry
+        self._undo_timer.start()
 
-    def _commit_pending_undo(self) -> None:
+    def _commit_pending_undo(self, force: bool = False) -> None:
         if self._undo_pending_before is None:
+            return
+        if not force and self.timeline._drag is not None:
+            self._undo_timer.start()
             return
         before = dict(self._undo_pending_before)
         self._undo_pending_before = None
@@ -747,19 +755,20 @@ class EditView(QWidget):
             self._undo_stack.push(
                 _TimelineStateCommand(self, before, after, self._tr("edit_timeline"))
             )
+            self._update_actions()
         self._last_state = after
 
     def _undo(self) -> None:
-        if self.is_busy():
+        if self._is_locked():
             return
-        self._commit_pending_undo()
+        self._commit_pending_undo(force=True)
         self._undo_stack.undo()
         self.show_message(self._tr("edit_undo"))
 
     def _redo(self) -> None:
-        if self.is_busy():
+        if self._is_locked():
             return
-        self._commit_pending_undo()
+        self._commit_pending_undo(force=True)
         self._undo_stack.redo()
         self.show_message(self._tr("edit_redo"))
 
@@ -816,7 +825,7 @@ class EditView(QWidget):
             )
 
     def load_timeline(self) -> None:
-        if self.is_busy():
+        if self._is_locked():
             return
         start_dir = getattr(self.main, "last_dir", str(Path.home()))
         path, _ = QFileDialog.getOpenFileName(
@@ -1211,8 +1220,6 @@ class EditView(QWidget):
         voice = self._make_voice(clip, seek)
         if voice is not None:
             player, output = voice
-            # Let the decoder run early with its output muted. At the cut we
-            # only change the volume, so there is no play() startup pause.
             output.setVolume(0.0)
             player.play()
             self._prepared[clip.clip_id] = voice
@@ -1222,25 +1229,23 @@ class EditView(QWidget):
     def _activate_voice(self, clip, now: float) -> None:
         offset_ms = int(max(0.0, clip.in_point + (now - clip.start)) * 1000)
         voice = self._prepared.pop(clip.clip_id, None)
+        from_prepared = voice is not None
         seek = self._voice_seek.get(clip.clip_id)
-        warmed = self._voice_warmed.pop(clip.clip_id, False)
+        self._voice_warmed.pop(clip.clip_id, False)
         if voice is None:
             seek = [offset_ms]
             voice = self._make_voice(clip, seek)
             if voice is None:
                 return
-            warmed = False
         elif seek is None:
             seek = [offset_ms]
         else:
             seek[0] = offset_ms
         self._voice_seek[clip.clip_id] = seek
         player, output = voice
-        # Seek even for a warmed player: it has been running silently since
-        # the rewind, so without this its audio starts ~30 ms into the clip.
         player.setPosition(offset_ms)
         output.setVolume(self._effective_volume(clip))
-        if not warmed:
+        if not from_prepared:
             player.play()
         self._voices[clip.clip_id] = (player, output)
 
@@ -1284,7 +1289,7 @@ class EditView(QWidget):
         now = self._play_start + self._clock.elapsed() / 1000.0
         self.timeline.set_playhead(now)  # reflect playback time before any handoff
         total = self.timeline.total_duration()
-        if total and now >= total:
+        if not total or now >= total:
             self.stop_play()
             return
         clips = list(self.timeline.clips)
@@ -1317,7 +1322,8 @@ class EditView(QWidget):
                     voice[1].setVolume(
                         self._effective_volume(clip) * max(0.0, min(1.0, factor))
                     )
-                self._drop_prepared(clip_id)
+                if clip_id in self._prepared:
+                    self._drop_prepared(clip_id)
             else:
                 if clip_id in self._voices:
                     self._stop_voice(clip_id)
@@ -1436,7 +1442,7 @@ class EditView(QWidget):
         return False
 
     def _maybe_auto_mode(self) -> None:
-        if self._restoring or self.is_busy():
+        if self._restoring or self._is_locked():
             return
         if not self._has_overlap(self.timeline.clips):
             self._mode_locked_by_user = False
@@ -1492,7 +1498,7 @@ class EditView(QWidget):
                 self.volume_spin.setValue(round(clip.volume * 100))
                 self.mute_check.setChecked(clip.muted)
                 locked = bool(self.timeline.track_state(clip.track).get("locked"))
-                editable = not self.is_busy() and not locked
+                editable = not self._is_locked() and not locked
                 for spin in spins:
                     spin.setEnabled(editable)
                 self.mute_check.setEnabled(editable)
@@ -1531,16 +1537,14 @@ class EditView(QWidget):
 
     def _update_actions(self, *_) -> None:
         has_clips = bool(self.timeline.clips)
-        self.cut_btn.setEnabled(has_clips and not self.is_busy())
-        self.delete_btn.setEnabled(
-            bool(self.timeline.selected_ids) and not self.is_busy()
-        )
-        self.clear_btn.setEnabled(has_clips and not self.is_busy())
-        self.play_btn.setEnabled(has_clips and not self.is_busy())
-        self.stop_btn.setEnabled(has_clips and not self.is_busy())
-        self.add_track_btn.setEnabled(not self.is_busy())
-        self.export_btn.setEnabled(has_clips and not self.is_busy())
-        busy = self.is_busy()
+        busy = self._is_locked()
+        self.cut_btn.setEnabled(has_clips and not busy)
+        self.delete_btn.setEnabled(bool(self.timeline.selected_ids) and not busy)
+        self.clear_btn.setEnabled(has_clips and not busy)
+        self.play_btn.setEnabled(has_clips and not busy)
+        self.stop_btn.setEnabled(has_clips and not busy)
+        self.add_track_btn.setEnabled(not busy)
+        self.export_btn.setEnabled(has_clips and not busy)
         self.undo_btn.setEnabled(not busy and self._undo_stack.canUndo())
         self.redo_btn.setEnabled(not busy and self._undo_stack.canRedo())
         self.save_btn.setEnabled(not busy)
@@ -1581,9 +1585,13 @@ class EditView(QWidget):
     def is_busy(self) -> bool:
         return self.export_thread is not None and self.export_thread.isRunning()
 
+    def _is_locked(self) -> bool:
+        return self.is_busy() or self._external_busy
+
     def set_export_enabled(self, enabled: bool) -> None:
-        if not enabled or not self.is_busy():
-            self.export_btn.setEnabled(enabled and bool(self.timeline.clips))
+        effective = bool(enabled) and not self._is_locked()
+        if not effective or not self._is_locked():
+            self.export_btn.setEnabled(effective and bool(self.timeline.clips))
             for widget in (
                 self.add_media_btn,
                 self.add_folder_btn,
@@ -1620,14 +1628,17 @@ class EditView(QWidget):
                 self.burn_subs_check,
                 *self._export_option_widgets,
             ):
-                widget.setEnabled(enabled)
-            self.timeline.setEnabled(enabled)
+                widget.setEnabled(effective)
+            self.timeline.setEnabled(effective)
             self._update_actions()
             self._update_clip_properties()
-            if enabled:
+            if effective:
                 self._update_export_option_availability()
 
     def set_enabled(self, enabled: bool) -> None:
+        self._external_busy = not enabled
+        if not enabled and self._playing:
+            self.stop_play(keep_playhead=True)
         self.set_export_enabled(enabled)
 
     def start_export(self) -> None:
@@ -1951,7 +1962,10 @@ class EditView(QWidget):
                 self.mode_combo.setCurrentIndex(self.mode_combo.findData(state["mode"]))
         finally:
             self._restoring = False
-        self._mode_locked_by_user = self.mode_combo.currentData() != "timeline"
+        self._mode_locked_by_user = (
+            self._has_overlap(self.timeline.clips)
+            and self.mode_combo.currentData() != "timeline"
+        )
         if state.get("output"):
             self.output_edit.setText(state["output"])
         if state.get("format_original"):

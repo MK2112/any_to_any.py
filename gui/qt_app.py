@@ -419,8 +419,14 @@ class MainWindow(QMainWindow):
                             files_to_add.append(full_path)
         return files_to_add
 
+    def _is_converting(self):
+        return self.current_thread is not None and self.current_thread.isRunning()
+
+    def _is_busy(self):
+        return self._edit_busy or self._is_converting()
+
     def dragEnterEvent(self, event):
-        if not event.mimeData().hasUrls():
+        if not event.mimeData().hasUrls() or self._is_busy():
             event.ignore()
             return
         if not self._edit_active():
@@ -433,7 +439,7 @@ class MainWindow(QMainWindow):
 
     def dropEvent(self, event):
         self.file_list.setStyleSheet("")
-        if not event.mimeData().hasUrls():
+        if not event.mimeData().hasUrls() or self._is_busy():
             event.ignore()
             return
         paths = [
@@ -581,22 +587,18 @@ class MainWindow(QMainWindow):
             combo.setCurrentIndex(combo.findData(previous))
         else:
             combo.setCurrentIndex(0)
-        combo.setEnabled(bool(allowed))
+        combo.setEnabled(bool(allowed) and not self._is_converting())
         combo.blockSignals(False)
         visible = bool(allowed)
         combo.setVisible(visible)
         self.resolution_label.setVisible(visible)
 
     def _update_mode_dependent_ui(self):
-        # Single source of truth for controls depending on the selected mode;
-        # keeps the split and resolution fields mutually exclusive and hidden
-        # whenever they cannot apply.
         merge = self.merge_check.isChecked()
         concat = self.concat_check.isChecked()
         merge_or_concat = merge or concat
         target = self.format_combo.currentData()
 
-        # Split row: offered exclusively for PDF targets outside merge/concat
         split_visible = target == "pdf" and not merge_or_concat
         split_text = self.split_edit.text().strip()
         if not split_visible and split_text:
@@ -607,8 +609,7 @@ class MainWindow(QMainWindow):
         self.split_label.setVisible(split_visible)
         self.split_edit.setVisible(split_visible)
 
-        # A filled split pattern excludes merging/concatenating (CLI rules)
-        lock_merge_concat = bool(split_text)
+        lock_merge_concat = bool(split_text) or self._is_converting()
         self.merge_check.setEnabled(not lock_merge_concat)
         self.concat_check.setEnabled(not lock_merge_concat)
 
@@ -927,17 +928,24 @@ class MainWindow(QMainWindow):
             self.convert_btn,
             self.add_files_btn,
             self.add_folder_btn,
+            self.remove_btn,
+            self.clear_btn,
+            self.settings_btn,
             self.file_list,
         ):
             widget.setEnabled(not busy)
 
     def clear_all_files(self):
+        if self._is_busy():
+            return
         self.file_list.clear()
         self._file_paths_set.clear()
         self._update_file_count()
         self._update_mode_dependent_ui()
 
     def add_files(self):
+        if self._is_busy():
+            return
         if self._edit_active():
             self.edit_view.add_files()
             return
@@ -955,6 +963,8 @@ class MainWindow(QMainWindow):
             self.add_files_batch(files)
 
     def add_folder(self):
+        if self._is_busy():
+            return
         if self._edit_active():
             self.edit_view.add_folder()
             return
@@ -967,6 +977,8 @@ class MainWindow(QMainWindow):
             self.add_files_batch(self._expand_paths([folder]))
 
     def remove_selected(self):
+        if self._is_busy():
+            return
         if self._edit_active():
             self.edit_view.delete_selected()
             return
@@ -983,7 +995,6 @@ class MainWindow(QMainWindow):
         self._update_mode_dependent_ui()
 
     def show_file_context_menu(self, pos):
-        # Right-click context menu for file list
         menu = QMenu(self)
         selected = self.file_list.selectedItems()
 
@@ -1032,9 +1043,6 @@ class MainWindow(QMainWindow):
             "Darwin": (["open"],),
             "Windows": (["explorer"],),
         }.get(system, ())
-        # PyInstaller's bootloader points LD_LIBRARY_PATH (and friends) at the
-        # extraction directory; GUI openers inheriting that can fail to start
-        # due to mismatched bundled libraries. Hand them a clean slate.
         blocked_prefixes = ("_MEI", "_PYI")
         child_env = {
             key: value
@@ -1049,8 +1057,6 @@ class MainWindow(QMainWindow):
             env=child_env,
         )
         if system != "Windows":
-            # Windowed PyInstaller binaries may carry invalid stdio handles;
-            # detaching the spawned opener from them keeps the call working.
             popen_kwargs["start_new_session"] = True
         for opener in openers:
             if shutil.which(opener[0]) is None:
@@ -1060,16 +1066,11 @@ class MainWindow(QMainWindow):
             except OSError:
                 continue
             if system == "Windows":
-                # explorer.exe always exits non-zero, even on success
                 return
-            # Openers like xdg-open exit non-zero when they could not hand
-            # the folder off; give them a brief window to reveal that and
-            # fall through to the next candidate on failure.
             try:
                 if process.wait(timeout=1.0) == 0:
                     return
             except subprocess.TimeoutExpired:
-                # Still running: the opener (e.g. a file manager) took over
                 return
         QMessageBox.warning(
             self,
@@ -1182,8 +1183,6 @@ class MainWindow(QMainWindow):
             )
             return
 
-        # Only fields actually offered by the current mode contribute; hidden
-        # ones are inert by construction.
         split_pattern = (
             self.split_edit.text().strip() if self.split_edit.isVisibleTo(self) else ""
         )
@@ -1204,7 +1203,6 @@ class MainWindow(QMainWindow):
         run_split = None
 
         if split_pattern:
-            # Splitting ignores the output format and needs a PDF input
             split_pages = self._split_page_count(input_files)
             if not self._is_valid_split_pattern(split_pattern, split_pages):
                 QMessageBox.warning(
@@ -1224,7 +1222,6 @@ class MainWindow(QMainWindow):
             run_split = split_pattern
             resolution = None
         elif run_format == "original":
-            # Resize-only job: keep each input's format, apply the resolution
             has_movies = any(
                 self._resolution_ladder_for_target(Path(f).suffix.lstrip(".").lower())
                 for f in input_files
@@ -1340,7 +1337,6 @@ class MainWindow(QMainWindow):
             return
 
         eta_str = None
-        # Show ETA
         if (
             value is not None
             and value > 0
@@ -1410,7 +1406,6 @@ class MainWindow(QMainWindow):
 
         self.set_ui_enabled(True)
         self.progress_bar.setValue(100)
-        # Only claim success when the run actually produced ... something
         produced = bool(self._output_files(output_dir) - self._pre_conversion_outputs)
         self.status_label.setText(
             lang.get_translation(
