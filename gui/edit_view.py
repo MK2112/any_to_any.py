@@ -56,6 +56,7 @@ from gui.styles import STYLE_CANCEL_BTN, STYLE_CONVERT_BTN
 from utils.category import Category
 from gui.timeline import (
     CLIP_COLORS,
+    MIN_CLIP_LEN,
     MediaFile,
     MediaPoolWidget,
     TimelineClip,
@@ -784,8 +785,9 @@ class EditView(QWidget):
         applies = not (
             self.mode_combo.currentData() == "timeline" and bool(self.timeline.clips)
         )
+        enabled = applies and not self._is_locked()
         for widget in self._export_option_widgets:
-            widget.setEnabled(applies)
+            widget.setEnabled(enabled)
             widget.setToolTip(
                 self._export_option_tips[widget]
                 if applies
@@ -920,12 +922,18 @@ class EditView(QWidget):
             self._note_state_change()
 
     def _on_media_ready(self, path: str, duration: float) -> None:
+        updated = False
         for media in self.media_pool.media():
             if media.path == path:
                 media.duration = duration or None
                 self.media_pool.refresh_media(media)
                 self.timeline.refresh_waveforms(media)
+                updated = True
                 break
+        if updated:
+            self.timeline._update_scrollbars()
+            self.timeline.update()
+            self._update_time_labels(self.timeline.playhead)
         self._update_clip_properties()
 
     def _on_files_dropped(self, paths, start: float, track: int) -> None:
@@ -1126,10 +1134,18 @@ class EditView(QWidget):
             return
         playhead = self.timeline.playhead
         targets = [
-            c for c in self.timeline.selected_clips() if c.start < playhead < c.end
+            c
+            for c in self.timeline.selected_clips()
+            if not self.timeline.track_state(c.track).get("locked")
+            and c.start + MIN_CLIP_LEN < playhead < c.end - MIN_CLIP_LEN
         ]
         if not targets:
-            targets = self.timeline.clips_at_playhead()
+            targets = [
+                c
+                for c in self.timeline.clips_at_playhead()
+                if not self.timeline.track_state(c.track).get("locked")
+                and c.start + MIN_CLIP_LEN < playhead < c.end - MIN_CLIP_LEN
+            ]
         if not targets:
             self.show_message(self._tr("edit_cut_none"))
             return
@@ -1430,6 +1446,7 @@ class EditView(QWidget):
         self._update_clip_properties()
         self._refresh_track_controls()
         self._maybe_auto_mode()
+        self._update_export_option_availability()
         self._note_state_change()
 
     @staticmethod

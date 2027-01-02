@@ -269,7 +269,7 @@ class ThumbnailWorker(QThread):
             self.start(QThread.Priority.LowestPriority)
 
     def request(self, clip: TimelineClip) -> None:
-        if clip.media.kind != "movie" or not clip.media.duration:
+        if self._stop or clip.media.kind != "movie" or not clip.media.duration:
             return
         key = (clip.media.path, round(clip.media.duration, 3))
         cached = self._cache.get(key)
@@ -277,14 +277,18 @@ class ThumbnailWorker(QThread):
             clip.thumbnails = cached
             return
         with self._lock:
-            if any(item.media.path == clip.media.path for item in self._queue):
+            if self._stop or any(
+                item.media.path == clip.media.path for item in self._queue
+            ):
                 return
             self._queue.append(clip)
-        if not self.isRunning():
+        if not self.isRunning() and not self._stop:
             self.start(QThread.Priority.LowestPriority)
 
     def stop(self) -> None:
         self._stop = True
+        with self._lock:
+            self._queue.clear()
         process = self._process
         if process is not None and process.poll() is None:
             try:
@@ -376,7 +380,7 @@ class WaveformWorker(QThread):
             self.start(QThread.Priority.LowestPriority)
 
     def request(self, clip: TimelineClip) -> None:
-        if not clip.media.duration or clip.media.kind in ("other", "image"):
+        if self._stop or not clip.media.duration or clip.media.kind in ("other", "image"):
             return
         key = (clip.media.path, round(clip.media.duration, 3))
         cached = self._cache.get(key)
@@ -384,14 +388,18 @@ class WaveformWorker(QThread):
             clip.peaks, clip.peaks_duration = cached
             return
         with self._lock:
-            if any(item.media.path == clip.media.path for item in self._queue):
+            if self._stop or any(
+                item.media.path == clip.media.path for item in self._queue
+            ):
                 return
             self._queue.append(clip)
-        if not self.isRunning():
+        if not self.isRunning() and not self._stop:
             self.start(QThread.Priority.LowestPriority)
 
     def stop(self) -> None:
         self._stop = True
+        with self._lock:
+            self._queue.clear()
         process = self._process
         if process is not None and process.poll() is None:
             try:
@@ -466,7 +474,13 @@ class WaveformWorker(QThread):
         except Exception:
             return None
         finally:
+            process = self._process
             self._process = None
+            if process is not None and process.poll() is None:
+                try:
+                    process.terminate()
+                except OSError:
+                    pass
 
 
 class MediaPoolWidget(QListWidget):

@@ -1527,9 +1527,9 @@ class MainWindow(QMainWindow):
             if reply != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
-            if converting:
+            if self.current_thread is not None and self.current_thread.isRunning():
                 self.current_thread.cancel()
-            if rendering:
+            if self.edit_view.is_busy():
                 self.edit_view.export_thread.cancel()
         for thread in list(self.conversion_threads.values()):
             if thread.isRunning():
