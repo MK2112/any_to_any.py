@@ -963,7 +963,7 @@ def get_progress(job_id: str):
         expired_job_ids = [
             jid
             for jid, job in shared_progress_dict.items()
-            if job.get("status") in ["done", "error"]
+            if job.get("status") in {"done", "error", "cancelled"}
             and (current_time - job.get("completed_at", 0)) > 300
         ]
 
@@ -1248,23 +1248,26 @@ def api_get_job(job_id):
         return jsonify({"error": "Invalid job ID"}), 400
     with _job_lock:
         record = _job_records.get(job_id)
-    if record is None:
-        return jsonify({"error": "Job not found"}), 404
+        if record is None:
+            return jsonify({"error": "Job not found"}), 404
+        job_status = record.get("status")
+        record_error = record.get("error")
+        final_progress = dict(record.get("final_progress") or {})
     with progress_lock:
         progress = dict(shared_progress_dict.get(job_id, {}))
     if not progress:
-        progress = dict(record.get("final_progress") or {})
+        progress = final_progress
     payload = {
         "job_id": job_id,
-        "status": record.get("status"),
+        "status": job_status,
         "progress": progress.get("progress", 0),
         "total": progress.get("total", 100),
         "progress_percent": progress.get("progress_percent", 0),
         "total_files": progress.get("total_files", 1),
         "completed_files": progress.get("completed_files", 0),
-        "error": progress.get("error"),
+        "error": progress.get("error") if progress.get("error") is not None else record_error,
     }
-    if record.get("status") in {"done", "error"}:
+    if job_status in {"done", "error"}:
         expires = int(time.time()) + _API_DOWNLOAD_TTL
         payload["download_url"] = (
             f"/api/jobs/{job_id}/download?token={_sign_download_token(job_id, expires)}"
@@ -1299,13 +1302,15 @@ def api_download_job(job_id):
         return jsonify({"error": "Invalid or expired token"}), 403
     with _job_lock:
         record = _job_records.get(job_id)
-    if record is None:
-        return jsonify({"error": "Job not found"}), 404
-    if record.get("status") not in {"done", "error"}:
-        return jsonify({"error": "Conversion is not complete"}), 409
-    fs_lock = record.get("cleanup_lock")
-    with fs_lock if fs_lock is not None else contextlib.nullcontext():
+        if record is None:
+            return jsonify({"error": "Job not found"}), 404
+        job_status = record.get("status")
+        fs_lock = record.get("cleanup_lock")
         base_path = record["converted_dir"]
+        metadata_mode = record.get("metadata_mode")
+    if job_status not in {"done", "error"}:
+        return jsonify({"error": "Conversion is not complete"}), 409
+    with fs_lock if fs_lock is not None else contextlib.nullcontext():
         if not os.path.exists(base_path):
             return jsonify({"error": "Output not found"}), 404
         if os.path.isdir(base_path):
@@ -1320,7 +1325,7 @@ def api_download_job(job_id):
                 ), 404
         try:
             return push_zip(
-                base_path, include_metadata=record.get("metadata_mode") == "preserve"
+                base_path, include_metadata=metadata_mode == "preserve"
             )
         except Exception as exc:
             app.logger.exception("API download failed")
