@@ -128,9 +128,18 @@ class _TextResult(tuple):
 class Page:
     def __init__(self, document, page, index):
         self._document = document
-        self._page = page
+        self._detached_page = page
         self.index = index
         self.rect = Rect(0, 0, float(page.mediabox.width), float(page.mediabox.height))
+
+    @property
+    def _page(self):
+        doc = self._document
+        if doc._writer is not None:
+            return doc._writer.pages[self.index]
+        if doc._reader is not None:
+            return doc._reader.pages[self.index]
+        return self._detached_page
 
     def get_pixmap(self, **kwargs):
         path = self._document._path
