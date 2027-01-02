@@ -746,13 +746,15 @@ class Controller:
                             for directory in sorted(grouped)
                         ]
                 root_output = self.output
-                for group_output, group in dispatch_groups:
-                    self.output = group_output
-                    if self.preserve_meta or self.custom_tags:
-                        self.metadata_handler.set_metadata_dir(str(self.output))
-                    self._dispatch_targets(group, formats)
-                    found_files = found_files or bool(group)
-                self.output = root_output
+                try:
+                    for group_output, group in dispatch_groups:
+                        self.output = group_output
+                        if self.preserve_meta or self.custom_tags:
+                            self.metadata_handler.set_metadata_dir(str(self.output))
+                        self._dispatch_targets(group, formats)
+                        found_files = found_files or bool(group)
+                finally:
+                    self.output = root_output
                 file_paths = {}
 
         if across or concat_across_inputs:
